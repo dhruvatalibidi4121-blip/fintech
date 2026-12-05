@@ -215,6 +215,8 @@ class ReportCreate(BaseModel):
     business_name: str = ""
     location_label: str = ""
     language: str = "en"
+    report_type: str = "feasibility"
+    purchase_id: str | None = None
     payload: dict | None = None
 
 
@@ -230,6 +232,160 @@ class ReportOut(ORMModel):
     is_demo: bool
     created_at: datetime
     updated_at: datetime
+
+
+# ---------- Subscriptions & payments ----------
+class PlanOut(ORMModel):
+    id: str
+    code: str
+    name: str
+    name_kn: str
+    name_hi: str
+    description: str
+    price_monthly: float
+    price_yearly: float
+    currency: str
+    audience: str
+    limits: dict
+    features: list
+    sort_order: int
+
+
+class SubscriptionInfoOut(ORMModel):
+    id: str
+    status: str
+    billing_cycle: str
+    started_at: datetime
+    current_period_start: datetime
+    current_period_end: datetime
+    cancel_at_period_end: bool
+    cancelled_at: datetime | None = None
+    source: str
+
+
+class UsageOut(BaseModel):
+    recommendations_used: int = 0
+    ai_queries_used: int = 0
+    feasibility_reports_used: int = 0
+    recommendations_limit: int | None = None
+    ai_queries_limit: int | None = None
+    feasibility_reports_limit: int | None = None
+    recommendations_remaining: int | None = None
+    ai_queries_remaining: int | None = None
+    feasibility_reports_remaining: int | None = None
+
+
+class SubscriptionOverviewOut(BaseModel):
+    plan: PlanOut
+    subscription: SubscriptionInfoOut
+    usage: UsageOut
+    payment_gateway: dict
+    invoices: list["InvoiceOut"] = Field(default_factory=list)
+    report_purchases: list["PremiumReportPurchaseOut"] = Field(default_factory=list)
+
+
+class SubscriptionCheckoutRequest(BaseModel):
+    plan_code: str
+    billing_cycle: str = "monthly"
+
+
+class ReportCheckoutRequest(BaseModel):
+    report_type: str
+
+
+class ReportCatalogItem(BaseModel):
+    type: str
+    name: str
+    description: str
+    price: float
+    currency: str = "INR"
+    features: list[str] = Field(default_factory=list)
+
+
+class PaymentConfigOut(BaseModel):
+    configured: bool
+    mode: str
+    provider: str = "razorpay"
+    key_id: str = ""
+    webhook_configured: bool = False
+    message: str
+
+
+class CheckoutResponse(BaseModel):
+    configured: bool = True
+    transaction_id: str
+    provider: str = "razorpay"
+    key_id: str
+    order_id: str
+    amount: float
+    currency: str
+    receipt: str
+    name: str
+    description: str
+    prefill: dict = Field(default_factory=dict)
+
+
+class PaymentVerifyRequest(BaseModel):
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
+
+
+class PaymentVerifyResponse(BaseModel):
+    status: str
+    transaction_id: str
+    purpose: str
+    subscription_id: str | None = None
+    purchase_id: str | None = None
+    invoice_id: str | None = None
+    message: str
+
+
+class PaymentTransactionOut(ORMModel):
+    id: str
+    purpose: str
+    plan_id: str | None = None
+    report_type: str | None = None
+    amount: float
+    currency: str
+    status: str
+    provider: str
+    provider_order_id: str | None = None
+    provider_payment_id: str | None = None
+    receipt: str
+    failure_reason: str
+    notes: dict
+    paid_at: datetime | None = None
+    refunded_at: datetime | None = None
+    created_at: datetime
+
+
+class PremiumReportPurchaseOut(ORMModel):
+    id: str
+    report_type: str
+    amount: float
+    status: str
+    payment_transaction_id: str
+    report_id: str | None = None
+    purchased_at: datetime | None = None
+    consumed_at: datetime | None = None
+    created_at: datetime
+
+
+class InvoiceOut(ORMModel):
+    id: str
+    invoice_number: str
+    transaction_id: str
+    subtotal: float
+    tax: float
+    total: float
+    currency: str
+    status: str
+    line_items: list
+    billing_name: str
+    billing_email: str
+    issued_at: datetime
+    paid_at: datetime | None = None
 
 
 # ---------- AI ----------
@@ -366,6 +522,32 @@ class EnquiryStatusUpdate(BaseModel):
     bank_comment: str | None = None
 
 
+class EligibilityCheckRequest(BaseModel):
+    project_cost: float = Field(default=0, ge=0)
+    available_margin: float = Field(default=0, ge=0)
+    requested_amount: float = Field(default=0, ge=0)
+    business_type: str = Field(default="", max_length=120)
+
+
+class PartnerEligibilityRequest(BaseModel):
+    """Validated input for a bank-partner eligibility check.
+
+    Known fields are validated; ``extra="allow"`` keeps the door open for
+    partner-specific fields without letting unvalidated values reach the bank.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    consent_to_share: bool = False
+    requested_amount: float = Field(default=0, ge=0)
+    project_cost: float | None = Field(default=None, ge=0)
+    available_margin: float | None = Field(default=None, ge=0)
+    business_type: str = Field(default="", max_length=120)
+    business_name: str = Field(default="", max_length=200)
+    purpose: str = Field(default="", max_length=2000)
+    location_label: str = Field(default="", max_length=255)
+
+
 class EnquiryOut(ORMModel):
     id: str
     user_id: str
@@ -391,3 +573,4 @@ class EnquiryOut(ORMModel):
 
 
 TokenResponse.model_rebuild()
+SubscriptionOverviewOut.model_rebuild()

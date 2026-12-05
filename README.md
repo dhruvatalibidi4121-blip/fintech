@@ -15,7 +15,7 @@ GRAM-SETU AI is a full-stack, AI-powered hyperlocal business intelligence and fi
 | Frontend | React 19, TypeScript, Vite 6, Tailwind CSS v4, shadcn/ui, Recharts, Leaflet / react-leaflet, Axios, react-hot-toast |
 | Backend | FastAPI, SQLAlchemy 2.0, Pydantic v2, python-jose (JWT), bcrypt, fpdf2 |
 | Database | SQLite (default, zero-config) · PostgreSQL + PostGIS (production) |
-| AI | Optional LLM (OpenAI-compatible, server-side) with deterministic rule-based fallback in EN / KN / HI |
+| AI | Anthropic Claude (server-side, grounded with project + rural-finance knowledge) · OpenAI-compatible fallback · deterministic rule-based fallback in EN / KN / HI |
 | Maps | OpenStreetMap Nominatim + Overpass (live when network is available) |
 | Population | Census of India 2011 official open API (live block/district lookup) |
 | Bank connect | Modular partner API client with three honest states: Pending Bank Integration, Demo Mode, Live Integration (live only after an authenticated probe succeeds) |
@@ -141,7 +141,7 @@ JWT bearer auth is required for all non-public routes.
 
 - **Market:** OSM Nominatim geocoding + Overpass competitor query where possible; population, households and area come from the official Census of India 2011 open API for the matched block/sub-district or district. Deterministic demo fallback otherwise. Every analysis stores `data_source`, `confidence`, `is_demo` and assumptions.
 - **Recommendations:** explainable scoring (demand, competition, capital fit, resources) returning reasoning, SWOT, pricing, risks and an opportunity score.
-- **AI advisor:** uses `LLM_API_KEY` when configured; otherwise a deterministic rule-based advisor answers scheme, loan, repayment and business questions in English, Kannada and Hindi. Conversations are persisted.
+- **AI advisor:** uses Anthropic Claude when `ANTHROPIC_API_KEY` is set, an OpenAI-compatible endpoint when `LLM_API_KEY` is set, and otherwise a deterministic rule-based advisor. Claude is grounded with a curated GRAM-SETU product and rural-finance curriculum in `backend/app/services/advisor_knowledge.py`, the user's live account/market/loan/subscription context, and recent conversation history. This is prompt-grounding rather than provider-side fine-tuning, so facts can be updated safely without retraining a model. Conversations are persisted and API keys stay server-side.
 - **Reports:** generated locally with fpdf2, sanitised to Latin-1-safe PDF text. Download/print from the Reports page.
 - **Bank connect:** modular integration under `backend/app/integrations/` (`bank_config`, `bank_auth`, `bank_client`, `bank_service`). Three states are exposed by `GET /api/financial/connect-status`:
   - **Pending Bank Integration (red):** `BANK_INTEGRATION_ENABLED=false` or credentials/HTTPS verification incomplete. Schemes, eligibility and enquiries still work; enquiries are stored locally and never marked as submitted.
@@ -155,7 +155,7 @@ JWT bearer auth is required for all non-public routes.
 
 1. Set a strong `SECRET_KEY`, a PostgreSQL/PostGIS `DATABASE_URL`, and locked-down `CORS_ORIGINS`.
 2. Apply `docs/postgis_schema.sql` (or use Alembic) and seed reference data.
-3. Configure an approved LLM endpoint. The Census of India 2011 population API is open access and enabled by default; set `MOSPI_CENSUS_ENABLED=false` to force demonstration population estimates. Where licensed, connect real AGMARKNET data providers.
+3. Configure Anthropic Claude by setting `ANTHROPIC_API_KEY` (and optionally `ANTHROPIC_MODEL`); the advisor also supports an OpenAI-compatible fallback through `LLM_API_KEY`. The Census of India 2011 population API is open access and enabled by default; set `MOSPI_CENSUS_ENABLED=false` to force demonstration population estimates. Where licensed, connect real AGMARKNET data providers.
 4. For bank connectivity, obtain an approved partner API agreement, then set `BANK_INTEGRATION_ENABLED=true`, `BANK_DEMO_MODE=false`, `BANK_API_BASE_URL`, `BANK_API_KEY` and (if used) `BANK_API_SECRET` / `BANK_API_PARTNER_ID`. Set `BANK_DEMO_MODE=true` for safe demos. Live state is shown only after `GET /api/financial/connect-status` verifies the partner. Never invent figures or credentials.
 5. Serve the frontend `dist/` behind TLS and put the API behind a reverse proxy with rate limiting.
 6. Rotate credentials, enable database backups, and review audit logs regularly.

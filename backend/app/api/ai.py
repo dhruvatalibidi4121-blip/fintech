@@ -12,10 +12,12 @@ from app.models import (
     BusinessRecommendation,
     LoanCalculation,
     MarketAnalysis,
+    SubscriptionPlan,
     User,
 )
 from app.schemas import ChatRequest, ChatResponse
 from app.services import advisor
+from app.services import subscriptions as subscription_service
 
 router = APIRouter(prefix="/ai", tags=["ai"])
 
@@ -40,6 +42,13 @@ def _build_context(db: Session, user: User) -> dict:
         .filter(LoanCalculation.user_id == user.id)
         .order_by(LoanCalculation.created_at.desc())
         .first()
+    )
+    subscription, plan, usage = subscription_service.plan_for_user(db, user)
+    plans = (
+        db.query(SubscriptionPlan)
+        .filter(SubscriptionPlan.is_active.is_(True))
+        .order_by(SubscriptionPlan.sort_order)
+        .all()
     )
     return {
         "language": user.language,
@@ -81,6 +90,34 @@ def _build_context(db: Session, user: User) -> dict:
             "eligible_loan": loan.eligible_loan if loan else None,
             "quarterly_instalment": loan.quarterly_instalment if loan else None,
         } if loan else None,
+        "subscription": {
+            "plan_code": plan.code,
+            "plan_name": plan.name,
+            "status": subscription.status,
+            "billing_cycle": subscription.billing_cycle,
+            "current_period_end": subscription.current_period_end.isoformat(),
+            "cancel_at_period_end": subscription.cancel_at_period_end,
+            "limits": plan.limits,
+            "features": plan.features,
+            "usage": {
+                "recommendations_used": usage.recommendations_used,
+                "ai_queries_used": usage.ai_queries_used,
+                "feasibility_reports_used": usage.feasibility_reports_used,
+            },
+        },
+        "available_plans": [
+            {
+                "code": item.code,
+                "name": item.name,
+                "price_monthly": item.price_monthly,
+                "price_yearly": item.price_yearly,
+                "audience": item.audience,
+                "limits": item.limits,
+                "features": item.features,
+            }
+            for item in plans
+        ],
+        "pay_per_use_reports": subscription_service.report_catalog(),
     }
 
 
@@ -90,6 +127,7 @@ def chat(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    subscription_service.enforce_quota(db, user, "ai_queries", 1)
     language = payload.language or user.language or "en"
     session_key = payload.session_key or uuid.uuid4().hex
     context = _build_context(db, user)
@@ -120,6 +158,7 @@ def chat(
     convo.messages = messages
     convo.engine = engine
     convo.language = language
+    subscription_service.consume_quota(db, user, "ai_queries", 1)
     db.commit()
     db.refresh(convo)
 

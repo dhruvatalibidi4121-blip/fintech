@@ -47,7 +47,11 @@ class BankClient:
     ) -> Any:
         raw = json.dumps(body, separators=(",", ":"), default=str).encode() if body is not None else None
         headers = build_headers(self.config, raw)
-        attempts = (retries if retries is not None else self.config.max_retries) + 1
+        attempts = max(1, int(retries if retries is not None else self.config.max_retries) + 1)
+        try:
+            timeout = max(1.0, min(float(self.config.timeout_seconds or 15.0), 120.0))
+        except (TypeError, ValueError):
+            timeout = 15.0
         last_error: Exception | None = None
 
         for attempt in range(attempts):
@@ -57,12 +61,15 @@ class BankClient:
                     self._url(path),
                     content=raw,
                     headers=headers,
-                    timeout=self.config.timeout_seconds,
+                    timeout=timeout,
                 )
             except httpx.TimeoutException:
                 last_error = BankAPIError("Bank partner API timed out", retryable=True)
             except httpx.HTTPError:
                 last_error = BankAPIError("Bank partner API is unreachable", retryable=True)
+            except Exception as exc:  # noqa: BLE001 - invalid URL/TLS config must not 500
+                logger.warning("Bank partner request could not be sent: %s", type(exc).__name__)
+                last_error = BankAPIError("Bank partner API request could not be sent")
             else:
                 if response.status_code in (401, 403):
                     raise BankAPIError(
@@ -139,6 +146,17 @@ def _pick(item: dict[str, Any], *keys: str, default: Any = None) -> Any:
     return default
 
 
+def _as_list(value: Any) -> list:
+    """Coerce a partner field into a list without raising on odd shapes."""
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    if isinstance(value, str):
+        return [part.strip() for part in value.split(",") if part.strip()]
+    return []
+
+
 def _normalise_products(data: Any) -> list[dict[str, Any]]:
     rows: Any = data
     if isinstance(data, dict):
@@ -172,8 +190,8 @@ def _normalise_products(data: Any) -> list[dict[str, Any]]:
                 "tenure_months_min": _pick(item, "tenure_months_min", "min_tenure", default=0),
                 "tenure_months_max": _pick(item, "tenure_months_max", "max_tenure", default=0),
                 "processing_fee_note": str(_pick(item, "processing_fee_note", "processing_fee", default="As per bank policy")),
-                "eligibility": list(_pick(item, "eligibility", "eligibility_criteria", default=[]) or []),
-                "required_documents": list(_pick(item, "required_documents", "documents", default=[]) or []),
+                "eligibility": _as_list(_pick(item, "eligibility", "eligibility_criteria", default=[])),
+                "required_documents": _as_list(_pick(item, "required_documents", "documents", default=[])),
                 "official_url": str(_pick(item, "official_url", "url", default="")),
                 "is_demo": False,
             }

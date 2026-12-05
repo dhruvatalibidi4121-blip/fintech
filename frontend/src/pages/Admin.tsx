@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useState } from "react"
 import {
   Activity,
+  AlertTriangle,
+  BarChart3,
   Building2,
+  CreditCard,
   Database,
+  IndianRupee,
   Landmark,
   Layers,
   Loader2,
@@ -10,11 +14,21 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  TrendingUp,
   Users,
 } from "lucide-react"
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts"
 import toast from "react-hot-toast"
 import { api, apiError } from "@/lib/api"
-import type { Category, Scheme, User } from "@/lib/types"
+import type { AdminMonetization, Category, Scheme, User } from "@/lib/types"
 import { formatDate, inr } from "@/lib/utils"
 import { PageHeader, StatCard } from "@/components/shared"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -33,6 +47,7 @@ interface DataSource { name: string; status: string; url: string }
 
 const TABS = [
   { key: "overview", label: "Overview", icon: Activity },
+  { key: "revenue", label: "Revenue", icon: BarChart3 },
   { key: "users", label: "Users", icon: Users },
   { key: "schemes", label: "Schemes", icon: Landmark },
   { key: "catalog", label: "Categories", icon: Layers },
@@ -47,6 +62,7 @@ const ROLES = ["entrepreneur", "institutional_officer", "administrator"]
 export default function Admin() {
   const [tab, setTab] = useState<TabKey>("overview")
   const [dash, setDash] = useState<AdminDash | null>(null)
+  const [monetization, setMonetization] = useState<AdminMonetization | null>(null)
   const [users, setUsers] = useState<User[]>([])
   const [schemes, setSchemes] = useState<Scheme[]>([])
   const [categories, setCategories] = useState<Category[]>([])
@@ -66,8 +82,9 @@ export default function Admin() {
     if (initial) setLoading(true)
     else setRefreshing(true)
     try {
-      const [d, u, s, c, i, l, src] = await Promise.all([
+      const [d, m, u, s, c, i, l, src] = await Promise.all([
         api.get<AdminDash>("/admin/dashboard"),
+        api.get<AdminMonetization>("/admin/monetization"),
         api.get<User[]>("/admin/users"),
         api.get<Scheme[]>("/admin/schemes"),
         api.get<Category[]>("/admin/categories"),
@@ -75,7 +92,7 @@ export default function Admin() {
         api.get<AuditLog[]>("/admin/audit-logs?limit=100"),
         api.get<DataSource[]>("/admin/data-sources"),
       ])
-      setDash(d.data); setUsers(u.data); setSchemes(s.data); setCategories(c.data)
+      setDash(d.data); setMonetization(m.data); setUsers(u.data); setSchemes(s.data); setCategories(c.data)
       setInstitutions(i.data); setLogs(l.data); setSources(src.data)
     } catch (err) {
       toast.error(apiError(err))
@@ -274,6 +291,126 @@ export default function Admin() {
                   <span className="shrink-0 text-muted">{formatDate(a.created_at)}</span>
                 </div>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === "revenue" && monetization && (
+        <div className="space-y-5">
+          {!monetization.payment_gateway.configured && (
+            <div className="flex items-start gap-2 rounded-2xl border border-gold-soft/40 bg-[#fdf3e2] p-4 text-[13px] text-[#8a5a12]">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <div>
+                <p className="font-bold">{monetization.payment_gateway.message}</p>
+                <p>Invoices and subscriptions activate only after server-verified Razorpay payments. No payment success is simulated.</p>
+              </div>
+            </div>
+          )}
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard label="Total revenue" value={inr(monetization.stats.total_revenue)} icon={IndianRupee} accent="forest" />
+            <StatCard label="MRR" value={inr(monetization.stats.mrr)} icon={TrendingUp} accent="emerald" delay={60} />
+            <StatCard label="ARR" value={inr(monetization.stats.arr)} icon={BarChart3} accent="gold" delay={120} />
+            <StatCard label="Premium report revenue" value={inr(monetization.stats.premium_report_revenue)} icon={CreditCard} accent="slate" delay={180} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard label="Free users" value={monetization.stats.free_users} icon={Users} accent="slate" />
+            <StatCard label="Paid users" value={monetization.stats.paid_users} icon={Users} accent="forest" delay={60} />
+            <StatCard label="Conversion rate" value={`${monetization.stats.conversion_rate}%`} icon={TrendingUp} accent="emerald" delay={120} />
+            <StatCard label="Failed payments" value={monetization.stats.failed_payments} icon={AlertTriangle} accent="gold" delay={180} />
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
+            <div className="card-surface">
+              <h2 className="font-display text-[17px] font-semibold text-heading">Monthly revenue</h2>
+              <p className="text-[12px] text-muted">Paid subscription and report transactions from the database.</p>
+              <div className="mt-3 h-[230px]">
+                {monetization.monthly_revenue.length === 0 ? (
+                  <p className="py-10 text-center text-[13px] text-muted">No paid transactions yet.</p>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={monetization.monthly_revenue}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EAF1EC" />
+                      <XAxis dataKey="month" tick={{ fontSize: 11 }} stroke="#7A8B80" />
+                      <YAxis tick={{ fontSize: 11 }} stroke="#7A8B80" width={48} />
+                      <Tooltip formatter={(value) => inr(Number(value))} />
+                      <Bar dataKey="revenue" fill="#2E7D5B" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+
+            <div className="card-surface">
+              <h2 className="font-display text-[17px] font-semibold text-heading">Plan subscribers</h2>
+              <div className="mt-3 space-y-2">
+                {monetization.plan_subscribers.map((plan) => (
+                  <div key={plan.plan} className="flex items-center justify-between gap-2 rounded-lg bg-canvas px-2.5 py-2 text-[13px]">
+                    <span className="font-semibold text-ink">{plan.name}</span>
+                    <span className="text-muted">{plan.subscribers} active</span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[#EAF1EC] pt-3 text-center">
+                <div><p className="text-[12px] text-muted">Active paid</p><p className="text-sm font-bold text-ink">{monetization.stats.active_paid_subscriptions}</p></div>
+                <div><p className="text-[12px] text-muted">Cancellation</p><p className="text-sm font-bold text-ink">{monetization.stats.cancellation_rate}%</p></div>
+                <div><p className="text-[12px] text-muted">Reports sold</p><p className="text-sm font-bold text-ink">{monetization.stats.premium_reports_sold}</p></div>
+                <div><p className="text-[12px] text-muted">Total users</p><p className="text-sm font-bold text-ink">{monetization.stats.total_users}</p></div>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="card-surface">
+              <h2 className="font-display text-[17px] font-semibold text-heading">Revenue by plan</h2>
+              <div className="mt-3 space-y-2">
+                {monetization.revenue_by_plan.length === 0 && <p className="text-[13px] text-muted">No plan revenue yet.</p>}
+                {monetization.revenue_by_plan.map((row) => {
+                  const max = Math.max(...monetization.revenue_by_plan.map((r) => r.revenue), 1)
+                  return (
+                    <div key={row.plan}>
+                      <div className="flex justify-between text-[13px]"><span className="font-semibold text-ink">{row.name}</span><span className="text-muted">{inr(row.revenue)}</span></div>
+                      <div className="mt-1 h-2 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-forest-500" style={{ width: `${Math.round((row.revenue / max) * 100)}%` }} /></div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+            <div className="card-surface">
+              <h2 className="font-display text-[17px] font-semibold text-heading">Premium report revenue</h2>
+              <div className="mt-3 space-y-2">
+                {monetization.revenue_by_report.length === 0 && <p className="text-[13px] text-muted">No report purchases yet.</p>}
+                {monetization.revenue_by_report.map((row) => (
+                  <div key={row.type} className="flex items-center justify-between gap-2 rounded-lg bg-canvas px-2.5 py-2 text-[13px]">
+                    <span className="min-w-0 truncate font-semibold text-ink">{row.name}</span>
+                    <span className="shrink-0 text-muted">{row.purchases} sold · {inr(row.revenue)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="card-surface overflow-hidden">
+            <h2 className="font-display text-[17px] font-semibold text-heading">Recent transactions</h2>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-xs">
+                <thead className="bg-canvas text-[12px] uppercase text-muted">
+                  <tr><th className="px-3 py-2 font-semibold">Description</th><th className="px-3 py-2 font-semibold">Purpose</th><th className="px-3 py-2 font-semibold">Amount</th><th className="px-3 py-2 font-semibold">Status</th><th className="px-3 py-2 font-semibold">When</th></tr>
+                </thead>
+                <tbody>
+                  {monetization.recent_transactions.map((txn) => (
+                    <tr key={txn.id} className="border-t border-[#F1F6F2]">
+                      <td className="px-3 py-2 font-semibold text-ink">{txn.description}</td>
+                      <td className="px-3 py-2 capitalize text-muted">{txn.purpose.replace(/_/g, " ")}</td>
+                      <td className="px-3 py-2 font-semibold text-ink">{inr(txn.amount)}</td>
+                      <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold uppercase ${txn.status === "paid" ? "bg-forest-50 text-forest-600" : txn.status === "failed" ? "bg-red-50 text-[#C0392B]" : "bg-canvas text-muted"}`}>{txn.status}</span></td>
+                      <td className="px-3 py-2 text-muted">{formatDate(txn.created_at)}</td>
+                    </tr>
+                  ))}
+                  {monetization.recent_transactions.length === 0 && <tr><td colSpan={5} className="px-3 py-6 text-center text-muted">No transactions recorded yet.</td></tr>}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>

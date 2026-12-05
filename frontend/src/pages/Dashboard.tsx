@@ -6,10 +6,12 @@ import {
   Bot,
   CalendarClock,
   Calculator,
+  CreditCard,
   FileText,
   Landmark,
   Loader2,
   MapPin,
+  Sparkles,
   Store,
   Target,
   TrendingUp,
@@ -31,7 +33,7 @@ import {
 import toast from "react-hot-toast"
 import { useI18n } from "@/lib/i18n"
 import { api, apiError } from "@/lib/api"
-import type { DashboardData } from "@/lib/types"
+import type { DashboardData, SubscriptionOverview } from "@/lib/types"
 import { formatDate, inr, num, titleCase } from "@/lib/utils"
 import { ConfidenceBadge, EmptyState, LevelBadge, ScoreRing, StatCard } from "@/components/shared"
 
@@ -50,19 +52,22 @@ export default function Dashboard() {
   const navigate = useNavigate()
   const [data, setData] = useState<DashboardData | null>(null)
   const [trends, setTrends] = useState<{ category: string; score: number }[]>([])
+  const [subscription, setSubscription] = useState<SubscriptionOverview | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let active = true
     async function load() {
       try {
-        const [dash, tr] = await Promise.all([
+        const [dash, tr, sub] = await Promise.all([
           api.get<DashboardData>("/dashboard/entrepreneur"),
           api.get("/dashboard/trends"),
+          api.get<SubscriptionOverview>("/subscriptions/me").catch(() => null),
         ])
         if (!active) return
         setData(dash.data)
         setTrends(tr.data.opportunity_by_category)
+        setSubscription(sub?.data ?? null)
       } catch (err) {
         toast.error(apiError(err))
       } finally {
@@ -123,6 +128,41 @@ export default function Dashboard() {
         <StatCard label={t("dashboard.opportunities")} value={num(data.stats.business_opportunities)} icon={Store} accent="slate" hint="Scored opportunities" delay={150} />
         <StatCard label={t("dashboard.reports")} value={num(data.stats.saved_reports)} icon={FileText} accent="forest" hint="PDF-ready plans" delay={200} />
       </div>
+
+      {subscription && (
+        <div className="card-surface flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-forest-50 text-forest-600">
+              <Sparkles className="size-5" />
+            </span>
+            <div>
+              <p className="text-[12px] font-bold uppercase tracking-wide text-muted">Your plan</p>
+              <p className="font-display text-lg font-semibold text-heading">{subscription.plan.name}</p>
+              <p className="text-[12px] text-muted">
+                Renews {formatDate(subscription.subscription.current_period_end)}
+                {!subscription.payment_gateway.configured && ` · ${subscription.payment_gateway.message}`}
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-lg bg-canvas px-3 py-2 text-center">
+              <p className="text-[11px] text-muted">Recommendations</p>
+              <p className="text-sm font-bold text-ink">{subscription.usage.recommendations_remaining ?? "∞"} left</p>
+            </div>
+            <div className="rounded-lg bg-canvas px-3 py-2 text-center">
+              <p className="text-[11px] text-muted">AI questions</p>
+              <p className="text-sm font-bold text-ink">{subscription.usage.ai_queries_remaining ?? "∞"} left</p>
+            </div>
+            <div className="rounded-lg bg-canvas px-3 py-2 text-center">
+              <p className="text-[11px] text-muted">Reports</p>
+              <p className="text-sm font-bold text-ink">{subscription.usage.feasibility_reports_remaining ?? "∞"} left</p>
+            </div>
+          </div>
+          <Link to="/dashboard/subscription" className="btn-secondary shrink-0 justify-center">
+            <CreditCard className="size-4" /> Manage plan
+          </Link>
+        </div>
+      )}
 
       <div className="card-surface">
         <div className="mb-3 flex items-center justify-between">

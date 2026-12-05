@@ -151,6 +151,7 @@ export default function Landing() {
             <a href="#features" className="hover:text-forest-600">Features</a>
             <a href="#schemes" className="hover:text-forest-600">Schemes</a>
             <a href="#impact" className="hover:text-forest-600">Impact</a>
+            <Link to="/pricing" className="hover:text-forest-600">Pricing</Link>
           </nav>
           <div className="flex items-center gap-2">
             <LanguageMenu />
@@ -174,6 +175,7 @@ export default function Landing() {
               <a href="#features" onClick={() => setMenuOpen(false)} className="rounded-lg px-2 py-2 hover:bg-forest-50">Features</a>
               <a href="#schemes" onClick={() => setMenuOpen(false)} className="rounded-lg px-2 py-2 hover:bg-forest-50">Schemes</a>
               <a href="#impact" onClick={() => setMenuOpen(false)} className="rounded-lg px-2 py-2 hover:bg-forest-50">Impact</a>
+              <Link to="/pricing" onClick={() => setMenuOpen(false)} className="rounded-lg px-2 py-2 hover:bg-forest-50">Pricing</Link>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <Link to="/login" className="btn-secondary justify-center">Log in</Link>
                 <Link to="/register" className="btn-primary justify-center">Get started</Link>

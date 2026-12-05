@@ -7,6 +7,7 @@ import {
   Calculator,
   CalendarClock,
   ChevronDown,
+  CreditCard,
   FileText,
   Gauge,
   Globe2,
@@ -76,6 +77,7 @@ const GROUPS: NavGroup[] = [
   {
     title: "Account",
     items: [
+      { to: "/dashboard/subscription", labelKey: "nav.subscription", label: "Subscription & Payments", icon: CreditCard },
       { to: "/dashboard/profile", labelKey: "nav.profile", label: "Profile & Settings", icon: Settings },
       { to: "/institutional", labelKey: "nav.institutional", label: "Institutional Dashboard", icon: Building2, roles: ["institutional_officer", "administrator"] },
       { to: "/admin", labelKey: "nav.admin", label: "Admin Dashboard", icon: ShieldCheck, roles: ["administrator"] },

@@ -55,7 +55,7 @@ export default function Feasibility() {
       }
     }
     void load()
-  }, [])
+  }, [requestedRec])
 
   const rec = recs.find((r) => r.id === recId) ?? recs[0]
   const loan = loans.find((l) => l.id === loanId) ?? loans[0]

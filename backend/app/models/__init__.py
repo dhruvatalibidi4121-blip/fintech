@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -323,6 +324,7 @@ class AuditLog(Base, TimestampMixin):
     detail: Mapped[dict] = mapped_column(JSON, default=dict)
     ip_address: Mapped[str | None] = mapped_column(String(60), nullable=True)
 
+
 class BankProduct(Base, TimestampMixin):
     __tablename__ = "bank_products"
 
@@ -370,6 +372,145 @@ class LoanEnquiry(Base, TimestampMixin):
     meta: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
+class SubscriptionPlan(Base, TimestampMixin):
+    __tablename__ = "subscription_plans"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
+    code: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    name_kn: Mapped[str] = mapped_column(String(160), default="")
+    name_hi: Mapped[str] = mapped_column(String(160), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    price_monthly: Mapped[float] = mapped_column(Float, default=0)
+    price_yearly: Mapped[float] = mapped_column(Float, default=0)
+    currency: Mapped[str] = mapped_column(String(10), default="INR")
+    audience: Mapped[str] = mapped_column(String(40), default="all", index=True)
+    limits: Mapped[dict] = mapped_column(JSON, default=dict)
+    features: Mapped[list] = mapped_column(JSON, default=list)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    subscriptions: Mapped[list["UserSubscription"]] = relationship(back_populates="plan")
+
+
+class UserSubscription(Base, TimestampMixin):
+    __tablename__ = "user_subscriptions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    plan_id: Mapped[str] = mapped_column(ForeignKey("subscription_plans.id"), index=True)
+    status: Mapped[str] = mapped_column(String(30), default="active", index=True)
+    billing_cycle: Mapped[str] = mapped_column(String(20), default="monthly")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    current_period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    current_period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, default=False)
+    cancelled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    source: Mapped[str] = mapped_column(String(40), default="free")
+    last_payment_transaction_id: Mapped[str | None] = mapped_column(
+        ForeignKey("payment_transactions.id"), nullable=True
+    )
+
+    plan: Mapped[SubscriptionPlan] = relationship(back_populates="subscriptions")
+    usage: Mapped[list["SubscriptionUsage"]] = relationship(
+        back_populates="subscription", cascade="all, delete-orphan"
+    )
+
+
+class SubscriptionUsage(Base, TimestampMixin):
+    __tablename__ = "subscription_usage"
+    __table_args__ = (
+        UniqueConstraint("subscription_id", "period_start", name="uq_usage_subscription_period"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    subscription_id: Mapped[str] = mapped_column(
+        ForeignKey("user_subscriptions.id"), index=True
+    )
+    period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    recommendations_used: Mapped[int] = mapped_column(Integer, default=0)
+    ai_queries_used: Mapped[int] = mapped_column(Integer, default=0)
+    feasibility_reports_used: Mapped[int] = mapped_column(Integer, default=0)
+
+    subscription: Mapped[UserSubscription] = relationship(back_populates="usage")
+
+
+class PaymentTransaction(Base, TimestampMixin):
+    __tablename__ = "payment_transactions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    purpose: Mapped[str] = mapped_column(String(30), index=True)  # subscription/report
+    plan_id: Mapped[str | None] = mapped_column(
+        ForeignKey("subscription_plans.id"), nullable=True, index=True
+    )
+    report_type: Mapped[str | None] = mapped_column(String(60), nullable=True, index=True)
+    amount: Mapped[float] = mapped_column(Float, default=0)
+    currency: Mapped[str] = mapped_column(String(10), default="INR")
+    status: Mapped[str] = mapped_column(String(30), default="created", index=True)
+    provider: Mapped[str] = mapped_column(String(30), default="razorpay")
+    provider_order_id: Mapped[str | None] = mapped_column(
+        String(120), unique=True, nullable=True, index=True
+    )
+    provider_payment_id: Mapped[str | None] = mapped_column(
+        String(120), nullable=True, index=True
+    )
+    receipt: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    failure_reason: Mapped[str] = mapped_column(Text, default="")
+    notes: Mapped[dict] = mapped_column(JSON, default=dict)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refunded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class PremiumReportPurchase(Base, TimestampMixin):
+    __tablename__ = "premium_report_purchases"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    report_type: Mapped[str] = mapped_column(String(60), index=True)
+    amount: Mapped[float] = mapped_column(Float, default=0)
+    status: Mapped[str] = mapped_column(String(30), default="pending", index=True)
+    payment_transaction_id: Mapped[str] = mapped_column(
+        ForeignKey("payment_transactions.id"), unique=True, index=True
+    )
+    report_id: Mapped[str | None] = mapped_column(
+        ForeignKey("feasibility_reports.id"), nullable=True, index=True
+    )
+    purchased_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    consumed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class Invoice(Base, TimestampMixin):
+    __tablename__ = "invoices"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
+    invoice_number: Mapped[str] = mapped_column(String(60), unique=True, index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    transaction_id: Mapped[str] = mapped_column(
+        ForeignKey("payment_transactions.id"), unique=True, index=True
+    )
+    subtotal: Mapped[float] = mapped_column(Float, default=0)
+    tax: Mapped[float] = mapped_column(Float, default=0)
+    total: Mapped[float] = mapped_column(Float, default=0)
+    currency: Mapped[str] = mapped_column(String(10), default="INR")
+    status: Mapped[str] = mapped_column(String(30), default="paid", index=True)
+    line_items: Mapped[list] = mapped_column(JSON, default=list)
+    billing_name: Mapped[str] = mapped_column(String(160), default="")
+    billing_email: Mapped[str] = mapped_column(String(255), default="")
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class RevenueEvent(Base, TimestampMixin):
     __tablename__ = "revenue_events"
 
@@ -383,6 +524,9 @@ class RevenueEvent(Base, TimestampMixin):
     note: Mapped[str] = mapped_column(Text, default="")
 
 
-
 Index("ix_market_user_created", MarketAnalysis.user_id, MarketAnalysis.created_at)
 Index("ix_reco_user_created", BusinessRecommendation.user_id, BusinessRecommendation.created_at)
+Index("ix_subscription_user_status", UserSubscription.user_id, UserSubscription.status)
+Index("ix_usage_user_period", SubscriptionUsage.user_id, SubscriptionUsage.period_start)
+Index("ix_payment_user_status", PaymentTransaction.user_id, PaymentTransaction.status)
+Index("ix_purchase_user_status", PremiumReportPurchase.user_id, PremiumReportPurchase.status)

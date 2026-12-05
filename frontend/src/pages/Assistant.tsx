@@ -150,7 +150,7 @@ export default function Assistant() {
         icon={Bot}
         eyebrow="Multilingual AI advisor"
         title="AI Business Advisor"
-        description="Ask about business ideas, schemes, loan eligibility and repayment. Advisory guidance only — not an official loan approval."
+        description="Ask about business ideas, schemes, loans, plans, reports or how to use GRAM-SETU. Advisory guidance only — not an official loan approval."
         actions={
           <button onClick={newChat} className="btn-secondary"><Wand2 className="size-4" /> New chat</button>
         }
@@ -163,7 +163,7 @@ export default function Assistant() {
               <span className="grid size-8 place-items-center rounded-xl bg-forest-500 text-white"><Bot className="size-4" /></span>
               <div>
                 <p className="text-[15px] font-semibold text-heading">Gram-Setu Advisor</p>
-                <p className="flex items-center gap-1 text-[13px] text-muted"><span className="size-1.5 rounded-full bg-emerald-brand" /> {engine === "llm" ? "AI model" : engine === "rules" ? "Rule-based guidance" : "Ready to help"}</p>
+                <p className="flex items-center gap-1 text-[13px] text-muted"><span className="size-1.5 rounded-full bg-emerald-brand" /> {engine === "anthropic" ? "Claude AI" : engine === "openai" || engine === "llm" ? "AI model" : engine === "rule-based" || engine === "rules" ? "Rule-based guidance" : "Ready to help"}</p>
               </div>
             </div>
             <div className="flex items-center gap-1">
@@ -181,7 +181,7 @@ export default function Assistant() {
               <div className="flex h-full flex-col items-center justify-center text-center">
                 <span className="grid size-14 place-items-center rounded-3xl bg-forest-50 text-forest-600"><Sparkles className="size-6" /></span>
                 <h3 className="mt-3 font-display text-xl font-semibold text-heading">Namaste{user?.full_name ? `, ${user.full_name.split(" ")[0]}` : ""}!</h3>
-                <p className="mt-1 max-w-sm text-[13px] text-muted">I can help you explore businesses, understand schemes, and plan loans and repayment in your language.</p>
+                <p className="mt-1 max-w-sm text-[13px] text-muted">I can help you explore businesses, understand schemes, plan loans and repayment, explain plans and reports, or guide you around the website in your language.</p>
               </div>
             )}
             {messages.map((m, i) => (
@@ -235,7 +235,7 @@ export default function Assistant() {
           <div className="card-surface">
             <h3 className="font-display text-lg font-semibold text-heading">What I can help with</h3>
             <ul className="mt-2 space-y-2 text-[13px] text-body">
-              {["Business idea fit for your capital", "Scheme caps, interest and tenure", "Loan eligibility and instalments", "Repayment affordability", "Market demand and competition", "Pricing and cost planning"].map((x) => (
+              {["Business idea fit for your capital", "Scheme caps, interest and tenure", "Loan eligibility and instalments", "Repayment affordability", "Market demand and competition", "Plans, reports and website help"].map((x) => (
                 <li key={x} className="flex items-start gap-1.5"><span className="mt-1 size-1.5 shrink-0 rounded-full bg-emerald-brand" /> {x}</li>
               ))}
             </ul>

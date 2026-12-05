@@ -57,7 +57,7 @@ export default function Profile() {
       consent_data_use: user.consent_data_use,
     })
     setLang(user.language as Lang)
-  }, [user])
+  }, [user, setLang])
 
   useEffect(() => {
     api.get<Category[]>("/catalog/categories").then((r) => setCategories(r.data)).catch(() => {})

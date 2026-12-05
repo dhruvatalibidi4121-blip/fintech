@@ -48,6 +48,10 @@ class BankStateError(Exception):
     """Raised when an action requires a state the integration is not in."""
 
 
+class BankValidationError(Exception):
+    """Raised when input for a bank-facing action is invalid."""
+
+
 def reset_cache() -> None:
     with _verify_lock:
         _verify_cache.update({"key": None, "at": 0.0, "ok": False, "error": None})
@@ -90,7 +94,7 @@ def current_state() -> str:
         return PENDING
     if config.demo_mode:
         return DEMO
-    if not config.has_credentials or config.insecure_base_url():
+    if not config.has_credentials or config.invalid_base_url() or config.insecure_base_url():
         return PENDING
     ok, _ = _verified(config)
     return LIVE if ok else PENDING
@@ -133,6 +137,11 @@ def connect_status() -> dict[str, Any]:
                 "Bank credentials are not configured. Enquiries are saved as "
                 "Pending Bank Integration until an approved partner API is connected."
             )
+        elif config.invalid_base_url():
+            message = (
+                "BANK_API_BASE_URL is not a valid absolute URL (expected "
+                "https://host/path). Enquiries are saved as Pending Bank Integration."
+            )
         elif config.insecure_base_url():
             message = (
                 "Bank partner URL must use HTTPS outside development. Enquiries "
@@ -146,7 +155,10 @@ def connect_status() -> dict[str, Any]:
                 + " Enquiries are saved as Pending Bank Integration until verification succeeds."
             )
         requirements = config.missing_requirements()
-        if config.enabled and not config.demo_mode and config.has_credentials and not config.insecure_base_url() and verified_error:
+        if (
+            config.ready_for_verification()
+            and verified_error
+        ):
             requirements.append("Verify the partner credentials, endpoint and network access.")
     elif state == DEMO:
         message = (
@@ -232,7 +244,13 @@ def check_eligibility(payload: dict[str, Any]) -> dict[str, Any]:
     if state == PENDING:
         raise BankStateError("Bank integration is pending; live eligibility checks are unavailable.")
     if state == DEMO:
-        amount = float(payload.get("requested_amount") or 0)
+        raw_amount = payload.get("requested_amount", 0)
+        try:
+            amount = float(raw_amount or 0)
+        except (TypeError, ValueError) as exc:
+            raise BankValidationError("requested_amount must be a number") from exc
+        if amount < 0:
+            raise BankValidationError("requested_amount must be zero or positive")
         return {
             "state": DEMO,
             "simulated": True,
@@ -284,11 +302,19 @@ def submit_enquiry(enquiry_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             "reference": None,
             "error": exc.message,
         }
+    except Exception:  # noqa: BLE001 - never 500 the enquiry flow
+        logger.exception("Unexpected error while submitting bank enquiry")
+        return {
+            "ok": False,
+            "state": LIVE,
+            "simulated": False,
+            "status": "error",
+            "reference": None,
+            "error": "Bank partner request failed unexpectedly",
+        }
 
 
 def log_configuration() -> None:
-    from app.core.config import settings
-
     config = BankConfig.from_settings()
     if not config.enabled:
         logger.info(
@@ -297,9 +323,9 @@ def log_configuration() -> None:
     elif config.demo_mode:
         logger.info("Bank integration: DEMO mode (simulated responses; no real bank calls).")
     else:
-        for problem in settings.bank_config_warnings():
+        for problem in config.configuration_issues():
             logger.warning("Bank integration config: %s", problem)
-        if config.has_credentials and not config.insecure_base_url():
+        if config.ready_for_verification():
             logger.info(
                 "Bank integration: configured for %s; live state requires a successful authenticated probe.",
                 config.provider_label,

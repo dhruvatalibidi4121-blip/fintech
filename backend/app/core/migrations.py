@@ -58,7 +58,7 @@ def _repair_revenue_events() -> None:
         for index in _REVENUE_INDEXES:
             conn.exec_driver_sql(f"DROP INDEX IF EXISTS {index}")
         conn.exec_driver_sql("ALTER TABLE revenue_events RENAME TO revenue_events_legacy")
-        RevenueEvent.__table__.create(bind=conn)
+        RevenueEvent.__table__.create(bind=conn)  # type: ignore[attr-defined]
         conn.exec_driver_sql(
             f"INSERT INTO revenue_events ({column_list}) "
             f"SELECT {column_list} FROM revenue_events_legacy"

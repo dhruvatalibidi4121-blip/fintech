@@ -22,6 +22,8 @@ import Assistant from "@/pages/Assistant"
 import Reports from "@/pages/Reports"
 import SavedPlans from "@/pages/SavedPlans"
 import Profile from "@/pages/Profile"
+import Pricing from "@/pages/Pricing"
+import Subscription from "@/pages/Subscription"
 import Institutional from "@/pages/Institutional"
 import Admin from "@/pages/Admin"
 import StaticPage from "@/pages/StaticPage"
@@ -71,6 +73,7 @@ function App() {
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/pricing" element={<Pricing />} />
         <Route path="/about" element={<StaticPage page="about" />} />
         <Route path="/contact" element={<StaticPage page="contact" />} />
         <Route path="/privacy" element={<StaticPage page="privacy" />} />
@@ -98,6 +101,7 @@ function App() {
           <Route path="assistant" element={<Assistant />} />
           <Route path="reports" element={<Reports />} />
           <Route path="reports/:reportId" element={<Reports />} />
+          <Route path="subscription" element={<Subscription />} />
           <Route path="saved" element={<SavedPlans />} />
           <Route path="profile" element={<Profile />} />
         </Route>

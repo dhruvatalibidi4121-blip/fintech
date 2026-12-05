@@ -16,11 +16,24 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./gramsetu.db"
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173"
 
-    # LLM integration (server-side only). Falls back to a deterministic
-    # rule-based advisor when no key is configured.
+    # AI advisor (server-side only). Priority: Anthropic > Ollama/local
+    # OpenAI-compatible > hosted OpenAI-compatible > rule-based fallback.
+    # Ollama needs no API key (run: ollama serve; ollama pull llama3.1).
+    ANTHROPIC_API_KEY: str = ""
+    ANTHROPIC_BASE_URL: str = "https://api.anthropic.com"
+    ANTHROPIC_MODEL: str = "claude-sonnet-4-5"
+    ANTHROPIC_VERSION: str = "2023-06-01"
+    ANTHROPIC_MAX_TOKENS: int = 1000
+    ANTHROPIC_TIMEOUT_SECONDS: float = 45.0
+
+    # OpenAI-compatible endpoint (works with Ollama, LM Studio, vLLM, OpenAI).
+    # For Ollama set LLM_BASE_URL=http://localhost:11434/v1 and LLM_MODEL.
     LLM_API_KEY: str = ""
     LLM_BASE_URL: str = "https://api.openai.com/v1"
     LLM_MODEL: str = "gpt-4o-mini"
+    OLLAMA_ENABLED: bool = False
+    OLLAMA_BASE_URL: str = "http://localhost:11434/v1"
+    OLLAMA_MODEL: str = "gramsetu"
 
     # Data provider endpoints (optional). When unset, the app runs in
     # clearly-labelled demonstration mode.
@@ -56,6 +69,16 @@ class Settings(BaseSettings):
     BANK_API_MAX_RETRIES: int = 2
     BANK_VERIFY_TTL_SECONDS: int = 300
 
+    # Razorpay payments (server-side only). Real checkout is disabled until a
+    # test/live key pair and webhook secret are configured. Never simulate a
+    # successful payment when credentials are missing.
+    RAZORPAY_KEY_ID: str = ""
+    RAZORPAY_KEY_SECRET: str = ""
+    RAZORPAY_WEBHOOK_SECRET: str = ""
+    RAZORPAY_API_BASE_URL: str = "https://api.razorpay.com/v1"
+    RAZORPAY_CURRENCY: str = "INR"
+    RAZORPAY_TIMEOUT_SECONDS: float = 20.0
+
     RATE_LIMIT_PER_MINUTE: int = 120
 
     @property
@@ -63,12 +86,62 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
     @property
+    def anthropic_enabled(self) -> bool:
+        return bool(self.ANTHROPIC_API_KEY)
+
+    @property
+    def ollama_enabled_resolved(self) -> bool:
+        # Enabled explicitly, or implicitly when base URL points to localhost ollama.
+        return bool(self.OLLAMA_ENABLED) or "11434" in (self.LLM_BASE_URL or "")
+
+    @property
+    def ai_provider(self) -> str:
+        if self.anthropic_enabled:
+            return "anthropic"
+        if self.ollama_enabled_resolved and not self.LLM_API_KEY:
+            return "ollama"
+        if self.LLM_API_KEY:
+            return "ollama" if self.ollama_enabled_resolved else "openai"
+        if self.OLLAMA_ENABLED:
+            return "ollama"
+        return "rule-based"
+
+    @property
     def llm_enabled(self) -> bool:
-        return bool(self.LLM_API_KEY)
+        return self.ai_provider != "rule-based"
+
+    @property
+    def ai_base_url(self) -> str:
+        if self.anthropic_enabled:
+            return self.ANTHROPIC_BASE_URL
+        if self.ai_provider == "ollama":
+            return self.OLLAMA_BASE_URL
+        return self.LLM_BASE_URL
+
+    @property
+    def ai_model(self) -> str:
+        if self.anthropic_enabled:
+            return self.ANTHROPIC_MODEL
+        if self.ai_provider == "ollama":
+            # Prefer explicit LLM_MODEL when user pointed LLM_BASE_URL at Ollama.
+            if self.LLM_MODEL and self.LLM_MODEL != "gpt-4o-mini":
+                return self.LLM_MODEL
+            return self.OLLAMA_MODEL
+        return self.LLM_MODEL
 
     @property
     def mospi_census_enabled(self) -> bool:
         return bool(self.MOSPI_CENSUS_ENABLED and self.MOSPI_CENSUS_API_URL)
+
+    @property
+    def razorpay_configured(self) -> bool:
+        return bool(self.RAZORPAY_KEY_ID and self.RAZORPAY_KEY_SECRET)
+
+    @property
+    def razorpay_mode(self) -> str:
+        if not self.razorpay_configured:
+            return "pending"
+        return "test" if self.RAZORPAY_KEY_ID.startswith("rzp_test_") else "live"
 
     @property
     def bank_api_configured(self) -> bool:

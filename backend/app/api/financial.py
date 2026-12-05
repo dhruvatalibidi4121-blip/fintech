@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -9,7 +11,6 @@ from app.core.database import get_db
 from app.core.security import client_ip, get_current_user, require_roles
 from app.models import (
     Application,
-    AuditLog,
     BankProduct,
     FeasibilityReport,
     GovernmentScheme,
@@ -18,7 +19,15 @@ from app.models import (
     RevenueEvent,
     User,
 )
-from app.schemas import BankProductOut, EnquiryCreate, EnquiryOut, EnquiryStatusUpdate
+from app.schemas import (
+    BankProductCreate,
+    BankProductOut,
+    EligibilityCheckRequest,
+    EnquiryCreate,
+    EnquiryOut,
+    EnquiryStatusUpdate,
+    PartnerEligibilityRequest,
+)
 from app.integrations import bank_service
 from app.integrations.bank_client import BankAPIError
 from app.services.audit import log_action
@@ -183,13 +192,13 @@ def bank_products(user: User = Depends(get_current_user), db: Session = Depends(
 
 @router.post("/bank-products", response_model=BankProductOut, status_code=201)
 def create_bank_product(
-    payload: dict,
+    payload: BankProductCreate,
     request: Request,
     admin: User = Depends(require_roles("administrator")),
     db: Session = Depends(get_db),
 ):
-    allowed = {c.name for c in BankProduct.__table__.columns} - {"id","created_at","updated_at"}
-    data = {k:v for k,v in payload.items() if k in allowed}
+    allowed = {c.name for c in BankProduct.__table__.columns} - {"id", "created_at", "updated_at"}
+    data = {k: v for k, v in payload.model_dump().items() if k in allowed}
     if not data.get("bank_name") or not data.get("product_name"):
         raise HTTPException(status_code=400, detail="bank_name and product_name are required")
     product = BankProduct(**data)
@@ -201,26 +210,33 @@ def create_bank_product(
 
 
 @router.post("/eligibility-check")
-def eligibility_check(payload: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def eligibility_check(
+    payload: EligibilityCheckRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     _ = user
-    project_cost = float(payload.get("project_cost") or 0)
-    available_margin = float(payload.get("available_margin") or 0)
-    business_type = str(payload.get("business_type") or "")
-    requested_amount = float(payload.get("requested_amount") or 0)
+    project_cost = payload.project_cost
+    available_margin = payload.available_margin
+    business_type = payload.business_type
+    requested_amount = payload.requested_amount
     schemes = db.query(GovernmentScheme).filter(GovernmentScheme.is_active.is_(True)).all()
-    matches = []
+    matches: list[dict[str, Any]] = []
     for s in schemes:
         margin_needed = project_cost * (s.beneficiary_contribution_pct or 0.1)
         reasons = []
         eligible = True
         if project_cost <= 0:
-            eligible = False; reasons.append("Enter project cost.")
+            eligible = False
+            reasons.append("Enter project cost.")
         if s.max_project_cost and project_cost > s.max_project_cost:
-            eligible = False; reasons.append(f"Project cost exceeds {s.name} limit.")
+            eligible = False
+            reasons.append(f"Project cost exceeds {s.name} limit.")
         if s.min_project_cost and project_cost < s.min_project_cost and s.code == "term_loan":
             pass
         if available_margin < margin_needed:
-            eligible = False; reasons.append(f"Minimum beneficiary contribution is ₹{margin_needed:,.0f}.")
+            eligible = False
+            reasons.append(f"Minimum beneficiary contribution is ₹{margin_needed:,.0f}.")
         if requested_amount and s.max_loan_amount and requested_amount > s.max_loan_amount:
             reasons.append(f"Requested amount exceeds max loan ₹{s.max_loan_amount:,.0f}.")
         matches.append({
@@ -259,17 +275,19 @@ def partner_loan_products(user: User = Depends(get_current_user)):
 
 
 @router.post("/partner/eligibility")
-def partner_eligibility(payload: dict, user: User = Depends(get_current_user)):
+def partner_eligibility(payload: PartnerEligibilityRequest, user: User = Depends(get_current_user)):
     _ = user
-    if not bool(payload.get("consent_to_share", False)):
+    if not payload.consent_to_share:
         raise HTTPException(
             status_code=400,
             detail="Explicit consent is required before sharing details with a bank partner.",
         )
     try:
-        return bank_service.check_eligibility(payload)
+        return bank_service.check_eligibility(payload.model_dump(exclude_none=True))
     except bank_service.BankStateError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except bank_service.BankValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except BankAPIError as exc:
         raise HTTPException(status_code=502, detail=f"Bank partner error: {exc.message}") from exc
 
@@ -358,7 +376,8 @@ def update_enquiry(enquiry_id: str, payload: EnquiryStatusUpdate, request: Reque
     if user.role != "entrepreneur":
         enquiry.assigned_officer_id = user.id
     log_action(db, user, "loan_enquiry_updated", "loan_enquiry", enquiry.id, {"status": enquiry.status}, client_ip(request))
-    db.commit(); db.refresh(enquiry)
+    db.commit()
+    db.refresh(enquiry)
     return enquiry
 
 
@@ -389,14 +408,20 @@ def resubmit_enquiry(enquiry_id: str, request: Request, user: User = Depends(get
         {"ok": result.get("ok"), "status": result.get("status"), "simulated": result.get("simulated", False)},
         client_ip(request),
     )
-    db.commit(); db.refresh(enquiry)
+    db.commit()
+    db.refresh(enquiry)
     return enquiry
 
 
 @router.get("/revenue/summary")
 def revenue_summary(user: User = Depends(require_roles("administrator")), db: Session = Depends(get_db)):
     _ = user
-    by_type = dict(db.query(RevenueEvent.event_type, func.coalesce(func.sum(RevenueEvent.amount), 0)).group_by(RevenueEvent.event_type).all())
+    revenue_rows = (
+        db.query(RevenueEvent.event_type, func.coalesce(func.sum(RevenueEvent.amount), 0))
+        .group_by(RevenueEvent.event_type)
+        .all()
+    )
+    by_type: dict[str, float] = {str(event_type): float(total or 0) for event_type, total in revenue_rows}
     # include operational proxies that are real counts, not fake money
     reports = db.query(func.count(FeasibilityReport.id)).scalar() or 0
     enquiries = db.query(func.count(LoanEnquiry.id)).scalar() or 0
@@ -446,7 +471,8 @@ def create_revenue_event(payload: dict, request: Request, admin: User = Depends(
     db.add(event)
     db.flush()
     log_action(db, admin, "revenue_event_created", "revenue_event", event.id, {"type": event.event_type, "amount": event.amount}, client_ip(request))
-    db.commit(); db.refresh(event)
+    db.commit()
+    db.refresh(event)
     return {"id": event.id, "event_type": event.event_type, "amount": event.amount}
 
 

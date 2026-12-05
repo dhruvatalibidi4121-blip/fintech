@@ -76,14 +76,25 @@ class BankConfig:
         missing: list[str] = []
         if not self.base_url:
             missing.append("BANK_API_BASE_URL is required.")
+        elif self.invalid_base_url():
+            missing.append("BANK_API_BASE_URL must be a valid absolute URL.")
+        elif self.insecure_base_url():
+            missing.append("BANK_API_BASE_URL must use HTTPS outside development.")
         if not self.api_key:
             missing.append("BANK_API_KEY is required.")
         if not self.partner_id:
             missing.append("BANK_API_PARTNER_ID is recommended for partner routing.")
         return missing
 
-    def insecure_base_url(self) -> bool:
+    def invalid_base_url(self) -> bool:
+        """True when a base URL is set but is not a usable absolute URL."""
         if not self.base_url:
+            return False
+        parsed = urlparse(self.base_url)
+        return parsed.scheme not in ("http", "https") or not parsed.hostname
+
+    def insecure_base_url(self) -> bool:
+        if not self.base_url or self.invalid_base_url():
             return False
         parsed = urlparse(self.base_url)
         if parsed.scheme != "https":
@@ -91,6 +102,40 @@ class BankConfig:
             if self.environment != "development" or host not in LOCAL_HOSTS:
                 return True
         return False
+
+    def ready_for_verification(self) -> bool:
+        """Minimum requirements to attempt an authenticated live probe."""
+        return (
+            self.enabled
+            and not self.demo_mode
+            and self.has_credentials
+            and not self.invalid_base_url()
+            and not self.insecure_base_url()
+        )
+
+    def configuration_issues(self) -> list[str]:
+        """Actionable startup problems safe to log (never includes secrets)."""
+        issues: list[str] = []
+        if not self.enabled:
+            return issues
+        if self.demo_mode:
+            issues.append(
+                "BANK_DEMO_MODE=true - mock bank responses are used; no real bank is contacted."
+            )
+            return issues
+        if not self.base_url:
+            issues.append("BANK_API_BASE_URL is missing.")
+        elif self.invalid_base_url():
+            issues.append("BANK_API_BASE_URL must be an absolute URL such as https://host/path.")
+        elif self.insecure_base_url():
+            issues.append("BANK_API_BASE_URL must use HTTPS outside development.")
+        if not self.api_key:
+            issues.append("BANK_API_KEY is missing.")
+        if not self.partner_id:
+            issues.append("BANK_API_PARTNER_ID is not set (optional but recommended).")
+        if self.timeout_seconds <= 0:
+            issues.append("BANK_API_TIMEOUT_SECONDS must be greater than zero.")
+        return issues
 
     def public_summary(self) -> dict:
         return {

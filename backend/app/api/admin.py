@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -12,13 +14,16 @@ from app.models import (
     Application,
     AuditLog,
     BusinessCategory,
-    BusinessRecommendation,
     FeasibilityReport,
     GovernmentScheme,
     Institution,
     LoanCalculation,
     LoanEnquiry,
+    PaymentTransaction,
+    PremiumReportPurchase,
     RevenueEvent,
+    SubscriptionPlan,
+    UserSubscription,
     MarketAnalysis,
     User,
 )
@@ -29,20 +34,43 @@ from app.services.audit import log_action
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _recent_months(count: int = 6) -> list[tuple[int, int, str]]:
+    current = datetime.now(timezone.utc)
+    months: list[tuple[int, int, str]] = []
+    year, month = current.year, current.month
+    for _ in range(count):
+        months.append((year, month, datetime(year, month, 1).strftime("%b %Y")))
+        month -= 1
+        if month == 0:
+            month = 12
+            year -= 1
+    return list(reversed(months))
+
+
 @router.get("/dashboard")
 def admin_dashboard(
     user: User = Depends(require_roles("administrator")), db: Session = Depends(get_db)
 ):
-    users_by_role = dict(
-        db.query(User.role, func.count(User.id)).group_by(User.role).all()
-    )
+    users_by_role: dict[str, int] = {
+        str(role): int(count)
+        for role, count in db.query(User.role, func.count(User.id)).group_by(User.role).all()
+    }
     total_users = db.query(func.count(User.id)).scalar() or 0
     ai_messages = db.query(func.count(AIConversation.id)).scalar() or 0
     recent_actions = (
         db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(15).all()
     )
-    revenue_by_type = dict(db.query(RevenueEvent.event_type, func.coalesce(func.sum(RevenueEvent.amount), 0)).group_by(RevenueEvent.event_type).all())
-    recorded_total = float(sum(float(v) for v in revenue_by_type.values()))
+    revenue_by_type: dict[str, float] = {
+        str(event_type): float(total or 0)
+        for event_type, total in db.query(RevenueEvent.event_type, func.coalesce(func.sum(RevenueEvent.amount), 0)).group_by(RevenueEvent.event_type).all()
+    }
+    recorded_total = float(sum(revenue_by_type.values()))
     return {
         "stats": {
             "total_users": total_users,
@@ -57,7 +85,11 @@ def admin_dashboard(
             "pending_bank_integration": db.query(func.count(LoanEnquiry.id)).filter(LoanEnquiry.status == "Pending Bank Integration").scalar() or 0,
             "recorded_revenue": recorded_total,
         },
-        "llm_mode": "llm" if settings.llm_enabled else "rule-based fallback",
+        "llm_mode": (
+            f"{settings.ai_provider} · {settings.ai_model}"
+            if settings.llm_enabled
+            else "rule-based fallback"
+        ),
         "data_mode": {
             "osm": "live when network available",
             "census": (
@@ -83,6 +115,224 @@ def admin_dashboard(
                 "created_at": a.created_at.isoformat(),
             }
             for a in recent_actions
+        ],
+    }
+
+
+@router.get("/monetization")
+def monetization_analytics(
+    user: User = Depends(require_roles("administrator")), db: Session = Depends(get_db)
+):
+    now = datetime.now(timezone.utc)
+    plans = db.query(SubscriptionPlan).all()
+    plan_map = {plan.id: plan for plan in plans}
+    plan_by_code = {plan.code: plan for plan in plans}
+
+    all_subscriptions = db.query(UserSubscription).all()
+    active_paid = [
+        sub
+        for sub in all_subscriptions
+        if sub.status == "active"
+        and (_aware(sub.current_period_end) or now) > now
+        and plan_map.get(sub.plan_id)
+        and plan_map[sub.plan_id].code != "free"
+    ]
+    paid_user_ids = {sub.user_id for sub in active_paid}
+    total_users = int(db.query(func.count(User.id)).scalar() or 0)
+    free_users = max(total_users - len(paid_user_ids), 0)
+
+    mrr = 0.0
+    plan_subscriber_counts: dict[str, int] = {}
+    for sub in active_paid:
+        sub_plan = plan_map[sub.plan_id]
+        monthly = (
+            sub_plan.price_yearly / 12
+            if sub.billing_cycle == "yearly"
+            else sub_plan.price_monthly
+        )
+        mrr += monthly
+        plan_subscriber_counts[sub_plan.code] = (
+            plan_subscriber_counts.get(sub_plan.code, 0) + 1
+        )
+
+    paid_transactions = (
+        db.query(PaymentTransaction)
+        .filter(PaymentTransaction.status == "paid")
+        .all()
+    )
+    total_revenue = float(sum(t.amount for t in paid_transactions))
+    subscription_transactions = [
+        t for t in paid_transactions if t.purpose == "subscription"
+    ]
+    report_transactions = [t for t in paid_transactions if t.purpose == "report"]
+    report_revenue = float(sum(t.amount for t in report_transactions))
+    failed_payments = int(
+        db.query(func.count(PaymentTransaction.id))
+        .filter(PaymentTransaction.status == "failed")
+        .scalar()
+        or 0
+    )
+    premium_reports_sold = int(
+        db.query(func.count(PremiumReportPurchase.id))
+        .filter(PremiumReportPurchase.status.in_(["paid", "consumed"]))
+        .scalar()
+        or 0
+    )
+
+    paid_subscriptions = [
+        sub
+        for sub in all_subscriptions
+        if plan_map.get(sub.plan_id) and plan_map[sub.plan_id].code != "free"
+    ]
+    cancelled_subscriptions = sum(
+        1 for sub in paid_subscriptions if sub.cancelled_at is not None
+    )
+
+    revenue_by_plan: dict[str, float] = {}
+    for txn in subscription_transactions:
+        plan_for_txn = plan_map.get(txn.plan_id) if txn.plan_id else None
+        code = plan_for_txn.code if plan_for_txn else "unknown"
+        revenue_by_plan[code] = revenue_by_plan.get(code, 0) + float(txn.amount)
+
+    revenue_by_report: dict[str, float] = {}
+    report_sales_by_type: dict[str, int] = {}
+    for txn in report_transactions:
+        report_key = txn.report_type or "unknown"
+        revenue_by_report[report_key] = revenue_by_report.get(report_key, 0) + float(
+            txn.amount
+        )
+        report_sales_by_type[report_key] = report_sales_by_type.get(report_key, 0) + 1
+
+    months = _recent_months()
+    monthly_revenue = {key[:2]: 0.0 for key in months}
+    monthly_subscriptions = {key[:2]: 0 for key in months}
+    subscriber_growth = {key[:2]: 0 for key in months}
+    for txn in paid_transactions:
+        stamp = _aware(txn.paid_at or txn.created_at)
+        if stamp is None:
+            continue
+        month_key = (stamp.year, stamp.month)
+        if month_key in monthly_revenue:
+            monthly_revenue[month_key] += float(txn.amount)
+    for txn in subscription_transactions:
+        stamp = _aware(txn.paid_at or txn.created_at)
+        if stamp is None:
+            continue
+        month_key = (stamp.year, stamp.month)
+        if month_key in monthly_subscriptions:
+            monthly_subscriptions[month_key] += 1
+    for sub in paid_subscriptions:
+        stamp = _aware(sub.started_at)
+        if stamp is None:
+            continue
+        sub_key = (stamp.year, stamp.month)
+        if sub_key in subscriber_growth:
+            subscriber_growth[sub_key] += 1
+
+    recent = (
+        db.query(PaymentTransaction)
+        .order_by(PaymentTransaction.created_at.desc())
+        .limit(12)
+        .all()
+    )
+    plan_rows = []
+    for code, count in sorted(
+        plan_subscriber_counts.items(),
+        key=lambda item: item[1],
+        reverse=True,
+    ):
+        plan_for_code = plan_by_code.get(code)
+        plan_rows.append(
+            {
+                "plan": code,
+                "name": plan_for_code.name if plan_for_code else code,
+                "subscribers": count,
+            }
+        )
+    revenue_plan_rows = [
+        {
+            "plan": code,
+            "name": plan_by_code[code].name if code in plan_by_code else code,
+            "revenue": round(amount, 2),
+        }
+        for code, amount in sorted(
+            revenue_by_plan.items(), key=lambda item: item[1], reverse=True
+        )
+    ]
+    report_rows = [
+        {
+            "type": code,
+            "name": code.replace("_", " ").title(),
+            "revenue": round(amount, 2),
+            "purchases": report_sales_by_type.get(code, 0),
+        }
+        for code, amount in sorted(
+            revenue_by_report.items(), key=lambda item: item[1], reverse=True
+        )
+    ]
+    conversion_rate = (
+        round((len(paid_user_ids) / total_users) * 100, 2) if total_users else 0
+    )
+    cancellation_rate = (
+        round((cancelled_subscriptions / len(paid_subscriptions)) * 100, 2)
+        if paid_subscriptions
+        else 0
+    )
+
+    return {
+        "stats": {
+            "total_revenue": round(total_revenue, 2),
+            "mrr": round(mrr, 2),
+            "arr": round(mrr * 12, 2),
+            "total_users": total_users,
+            "free_users": free_users,
+            "paid_users": len(paid_user_ids),
+            "conversion_rate": conversion_rate,
+            "cancellation_rate": cancellation_rate,
+            "failed_payments": failed_payments,
+            "premium_report_revenue": round(report_revenue, 2),
+            "premium_reports_sold": premium_reports_sold,
+            "active_paid_subscriptions": len(active_paid),
+        },
+        "payment_gateway": {
+            "mode": settings.razorpay_mode,
+            "configured": settings.razorpay_configured,
+            "message": (
+                "Razorpay checkout is configured."
+                if settings.razorpay_configured
+                else "Payment Gateway Configuration Pending"
+            ),
+        },
+        "monthly_revenue": [
+            {
+                "month": label,
+                "revenue": round(monthly_revenue[(year, month)], 2),
+                "subscriptions": monthly_subscriptions[(year, month)],
+            }
+            for year, month, label in months
+        ],
+        "subscriber_growth": [
+            {"month": label, "subscribers": subscriber_growth[(year, month)]}
+            for year, month, label in months
+        ],
+        "plan_subscribers": plan_rows,
+        "revenue_by_plan": revenue_plan_rows,
+        "revenue_by_report": report_rows,
+        "recent_transactions": [
+            {
+                "id": txn.id,
+                "purpose": txn.purpose,
+                "description": (
+                    plan_map[txn.plan_id].name
+                    if txn.plan_id and txn.plan_id in plan_map
+                    else (txn.report_type or "").replace("_", " ").title()
+                ),
+                "amount": txn.amount,
+                "currency": txn.currency,
+                "status": txn.status,
+                "created_at": txn.created_at.isoformat(),
+            }
+            for txn in recent
         ],
     }
 
@@ -295,7 +545,7 @@ def data_sources(user: User = Depends(require_roles("administrator"))):
         {"name": "OpenStreetMap Nominatim", "status": "configured", "url": settings.OSM_NOMINATIM_URL},
         {"name": "Census of India / MoSPI", "status": "configured" if settings.mospi_census_enabled else "not configured", "url": settings.MOSPI_CENSUS_API_URL},
         {"name": "AGMARKNET", "status": "configured" if settings.AGMARKNET_URL else "not configured", "url": settings.AGMARKNET_URL},
-        {"name": "LLM Advisor", "status": "configured" if settings.llm_enabled else "rule-based fallback", "url": settings.LLM_BASE_URL},
+        {"name": "AI Advisor", "status": f"configured ({settings.ai_provider})" if settings.llm_enabled else "rule-based fallback", "url": settings.ai_base_url},
         {
             "name": "Bank partner API",
             "status": bank_status["label"],

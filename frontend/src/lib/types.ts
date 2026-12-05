@@ -351,3 +351,173 @@ export interface Application {
   created_at: string
   updated_at: string
 }
+
+export interface SubscriptionPlan {
+  id: string
+  code: string
+  name: string
+  name_kn: string
+  name_hi: string
+  description: string
+  price_monthly: number
+  price_yearly: number
+  currency: string
+  audience: string
+  limits: Record<string, number | boolean>
+  features: string[]
+  sort_order: number
+}
+
+export interface SubscriptionInfo {
+  id: string
+  status: string
+  billing_cycle: string
+  started_at: string
+  current_period_start: string
+  current_period_end: string
+  cancel_at_period_end: boolean
+  cancelled_at: string | null
+  source: string
+}
+
+export interface SubscriptionUsage {
+  recommendations_used: number
+  ai_queries_used: number
+  feasibility_reports_used: number
+  recommendations_limit: number | null
+  ai_queries_limit: number | null
+  feasibility_reports_limit: number | null
+  recommendations_remaining: number | null
+  ai_queries_remaining: number | null
+  feasibility_reports_remaining: number | null
+}
+
+export interface Invoice {
+  id: string
+  invoice_number: string
+  transaction_id: string
+  subtotal: number
+  tax: number
+  total: number
+  currency: string
+  status: string
+  line_items: { description: string; amount: number; quantity: number }[]
+  billing_name: string
+  billing_email: string
+  issued_at: string
+  paid_at: string | null
+}
+
+export interface PaymentTransaction {
+  id: string
+  purpose: string
+  plan_id: string | null
+  report_type: string | null
+  amount: number
+  currency: string
+  status: string
+  provider: string
+  provider_order_id: string | null
+  provider_payment_id: string | null
+  receipt: string
+  failure_reason: string
+  notes: Record<string, unknown>
+  paid_at: string | null
+  refunded_at: string | null
+  created_at: string
+}
+
+export interface PremiumReportPurchase {
+  id: string
+  report_type: string
+  amount: number
+  status: string
+  payment_transaction_id: string
+  report_id: string | null
+  purchased_at: string | null
+  consumed_at: string | null
+  created_at: string
+}
+
+export interface PaymentConfig {
+  configured: boolean
+  mode: "pending" | "test" | "live"
+  provider: string
+  key_id: string
+  webhook_configured: boolean
+  message: string
+}
+
+export interface SubscriptionOverview {
+  plan: SubscriptionPlan
+  subscription: SubscriptionInfo
+  usage: SubscriptionUsage
+  payment_gateway: PaymentConfig
+  invoices: Invoice[]
+  report_purchases: PremiumReportPurchase[]
+}
+
+export interface PremiumReportCatalogItem {
+  type: string
+  name: string
+  description: string
+  price: number
+  currency: string
+  features: string[]
+}
+
+export interface CheckoutResponse {
+  configured: boolean
+  transaction_id: string
+  provider: string
+  key_id: string
+  order_id: string
+  amount: number
+  currency: string
+  receipt: string
+  name: string
+  description: string
+  prefill: Record<string, string>
+}
+
+export interface PaymentVerifyResponse {
+  status: string
+  transaction_id: string
+  purpose: string
+  subscription_id: string | null
+  purchase_id: string | null
+  invoice_id: string | null
+  message: string
+}
+
+export interface AdminMonetization {
+  stats: {
+    total_revenue: number
+    mrr: number
+    arr: number
+    total_users: number
+    free_users: number
+    paid_users: number
+    conversion_rate: number
+    cancellation_rate: number
+    failed_payments: number
+    premium_report_revenue: number
+    premium_reports_sold: number
+    active_paid_subscriptions: number
+  }
+  payment_gateway: { mode: string; configured: boolean; message: string }
+  monthly_revenue: { month: string; revenue: number; subscriptions: number }[]
+  subscriber_growth: { month: string; subscribers: number }[]
+  plan_subscribers: { plan: string; name: string; subscribers: number }[]
+  revenue_by_plan: { plan: string; name: string; revenue: number }[]
+  revenue_by_report: { type: string; name: string; revenue: number; purchases: number }[]
+  recent_transactions: {
+    id: string
+    purpose: string
+    description: string
+    amount: number
+    currency: string
+    status: string
+    created_at: string
+  }[]
+}

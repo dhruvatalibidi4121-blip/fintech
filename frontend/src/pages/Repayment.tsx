@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
 import { AlertTriangle, CalendarClock, CheckCircle2, Loader2, Plus, ReceiptText, Wallet } from "lucide-react"
 import {
@@ -63,21 +63,7 @@ export default function Repayment() {
     raw_material: 38000, labour: 18000, transportation: 7000, electricity: 5000, maintenance: 5000, working_capital: 4000,
   })
 
-  const loadLoans = async (selectId?: string) => {
-    const { data } = await api.get<LoanOption[]>("/loans/")
-    setLoans(data)
-    const id = selectId ?? data[0]?.id ?? ""
-    setLoanId(id)
-    const loan = data.find((l) => l.id === id)
-    if (loan) applyLoan(loan)
-    return data
-  }
-
-  useEffect(() => {
-    loadLoans().catch((err) => toast.error(apiError(err))).finally(() => setLoading(false))
-  }, [])
-
-  function applyLoan(loan: LoanOption) {
+  const applyLoan = useCallback((loan: LoanOption) => {
     setParams((p) => ({
       ...p,
       principal: loan.eligible_loan,
@@ -85,7 +71,21 @@ export default function Repayment() {
       tenure_years: loan.tenure_years,
       moratorium_months: loan.moratorium_months,
     }))
-  }
+  }, [])
+
+  const loadLoans = useCallback(async (selectId?: string) => {
+    const { data } = await api.get<LoanOption[]>("/loans/")
+    setLoans(data)
+    const id = selectId ?? data[0]?.id ?? ""
+    setLoanId(id)
+    const loan = data.find((l) => l.id === id)
+    if (loan) applyLoan(loan)
+    return data
+  }, [applyLoan])
+
+  useEffect(() => {
+    loadLoans().catch((err) => toast.error(apiError(err))).finally(() => setLoading(false))
+  }, [loadLoans])
 
   async function createFromMargin() {
     setCreating(true)

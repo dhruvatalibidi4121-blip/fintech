@@ -5,12 +5,14 @@ Run:  .venv/bin/python -m app.seed_demo
 
 from __future__ import annotations
 
+from typing import Any
+
 from app.core.database import Base, SessionLocal, engine
 from app.core.security import hash_password
 from app.models import Institution, User, UserProfile
 from app.services import catalog
 
-DEMO_USERS = [
+DEMO_USERS: list[dict[str, Any]] = [
     {
         "full_name": "Demo Entrepreneur",
         "email": "entrepreneur@gramsetu.in",
@@ -87,7 +89,7 @@ def main() -> None:
                 language="en",
                 is_verified=True,
                 consent_data_use=True,
-                institution_id=inst.id if spec["role"] == "institutional_officer" else None,
+                institution_id=inst.id if (inst and spec["role"] == "institutional_officer") else None,
             )
             user.profile = UserProfile(
                 state=spec["state"], district=spec["district"], block=spec["block"],

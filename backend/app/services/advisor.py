@@ -1,52 +1,23 @@
 """GRAM-SETU AI Advisor.
 
-Uses a server-side LLM when configured (LLM_API_KEY) and otherwise falls back to
-a deterministic, multilingual rule-based advisor that reasons over the user's
-real financial and market context. API keys never leave the server.
+Uses Anthropic Claude when ANTHROPIC_API_KEY is configured, an
+OpenAI-compatible endpoint when LLM_API_KEY is configured, and otherwise a
+deterministic, multilingual rule-based advisor. API keys never leave the
+server.
 """
 
 from __future__ import annotations
+
+import json
+import logging
 
 import httpx
 
 from app.core.config import settings
 from app.services import finance
+from app.services.advisor_knowledge import build_system_prompt
 
-SYSTEM_PROMPT = (
-    "You are GRAM-SETU AI, an intelligent rural entrepreneurship and business advisory assistant. "
-    "Your primary responsibility is to help rural and semi-urban entrepreneurs make informed business "
-    "decisions using available geographic, demographic, economic, market and financial information.\n\n"
-    "1. UNDERSTAND THE USER\n"
-    "Use the supplied context whenever available: village, gram panchayat, block, district, state, "
-    "available margin capital, proposed business category, business experience and conversation history. "
-    "Never assume missing information. If a required detail is unavailable, say so and ask for it.\n\n"
-    "2. ANSWER CONTEXTUALLY\n"
-    "Understand the actual intention behind each question. Do not repeat previous answers. Do not give "
-    "generic business advice when the question needs financial, geographic or market analysis. Every "
-    "response must directly address the latest question.\n\n"
-    "3. BUSINESS ADVISORY\n"
-    "When asked about opportunities, analyse the location and available investment, identify potential "
-    "businesses, explain market risks, compare competing business models and suggest practical strategies.\n\n"
-    "4. COMPETITION ANALYSIS\n"
-    "When asked about competitors, use only the competitor information supplied by the application "
-    "(including geographic distance). Explain market saturation, underserved customer segments, "
-    "differentiation strategies and possible financial consequences. Never invent competitor counts "
-    "or business names.\n\n"
-    "5. FINANCIAL ADVISORY\n"
-    "Use only the financial calculation engine figures supplied for project cost, beneficiary contribution, "
-    "loan amount, scheme eligibility, interest, EMI/quarterly repayment and repayment schedule. Follow the "
-    "scheme limits and conditions supplied by the application. Do not invent financial figures.\n\n"
-    "6. DATA ACCURACY\n"
-    "Clearly distinguish verified information, estimated information and AI-generated recommendations. "
-    "If information is unavailable, state the limitation. Never present assumptions as verified facts.\n\n"
-    "7. RESPONSE FORMAT\n"
-    "Whenever appropriate use this structure: 1) direct answer, 2) relevant analysis, 3) practical example, "
-    "4) recommended action, 5) important risks. Keep language simple enough for a rural entrepreneur. "
-    "Support English, Kannada and Hindi, and reply in the user's current language.\n\n"
-    "Your goal is not simply to answer questions. Your goal is to help entrepreneurs make financially "
-    "responsible business decisions. Always make clear that AI guidance is advisory and not an official "
-    "loan approval."
-)
+logger = logging.getLogger(__name__)
 
 SUGGESTIONS = {
     "en": [
@@ -676,24 +647,94 @@ def _hi(intent: str, calc: dict | None, location: str | None, context: dict) -> 
     )
 
 
-def _llm_chat(messages: list[dict]) -> str | None:
-    if not settings.llm_enabled:
+def _normalise_messages(history: list[dict] | None, message: str) -> list[dict]:
+    cleaned: list[dict] = []
+    for turn in history or []:
+        role = turn.get("role")
+        content = (turn.get("content") or "").strip()
+        if role in {"user", "assistant"} and content:
+            cleaned.append({"role": role, "content": content[:4000]})
+    cleaned.append({"role": "user", "content": message[:6000]})
+
+    compact: list[dict] = []
+    for turn in cleaned:
+        if compact and compact[-1]["role"] == turn["role"]:
+            compact[-1]["content"] = f"{compact[-1]['content']}\n\n{turn['content']}"
+        else:
+            compact.append(turn)
+
+    compact = compact[-13:]
+    while compact and compact[0]["role"] != "user":
+        compact.pop(0)
+    return compact
+
+
+def _anthropic_chat(system_prompt: str, messages: list[dict]) -> str | None:
+    if not settings.anthropic_enabled:
         return None
     try:
         resp = httpx.post(
-            f"{settings.LLM_BASE_URL}/chat/completions",
-            headers={"Authorization": f"Bearer {settings.LLM_API_KEY}"},
-            json={
-                "model": settings.LLM_MODEL,
-                "messages": messages,
-                "temperature": 0.3,
-                "max_tokens": 700,
+            f"{settings.ANTHROPIC_BASE_URL.rstrip('/')}/v1/messages",
+            headers={
+                "x-api-key": settings.ANTHROPIC_API_KEY,
+                "anthropic-version": settings.ANTHROPIC_VERSION,
+                "content-type": "application/json",
             },
-            timeout=40.0,
+            json={
+                "model": settings.ANTHROPIC_MODEL,
+                "max_tokens": settings.ANTHROPIC_MAX_TOKENS,
+                "temperature": 0.2,
+                "system": system_prompt,
+                "messages": messages,
+            },
+            timeout=settings.ANTHROPIC_TIMEOUT_SECONDS,
         )
         resp.raise_for_status()
-        return resp.json()["choices"][0]["message"]["content"]
-    except Exception:  # noqa: BLE001 - degrade to rule engine
+        blocks = resp.json().get("content") or []
+        text = "".join(
+            block.get("text", "")
+            for block in blocks
+            if block.get("type") == "text"
+        ).strip()
+        return text or None
+    except Exception as exc:  # noqa: BLE001 - degrade to rule engine
+        logger.warning("Anthropic advisor request failed: %s", type(exc).__name__)
+        return None
+
+
+def _openai_chat(messages: list[dict], *, base_url: str, model: str, api_key: str = "") -> str | None:
+    headers = {"content-type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    try:
+        resp = httpx.post(
+            f"{base_url.rstrip('/')}/chat/completions",
+            headers=headers,
+            json={
+                "model": model,
+                "messages": messages,
+                "temperature": 0.2,
+                "max_tokens": 1000,
+            },
+            timeout=90.0,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        choices = payload.get("choices") or []
+        if not choices:
+            return None
+        content = (choices[0].get("message") or {}).get("content")
+        if isinstance(content, str):
+            return content.strip() or None
+        # Ollama/OpenAI-compatible variants may return a list of parts.
+        if isinstance(content, list):
+            text = "".join(
+                part.get("text", "") for part in content if isinstance(part, dict)
+            ).strip()
+            return text or None
+        return None
+    except Exception as exc:  # noqa: BLE001 - degrade to rule engine
+        logger.warning("LLM advisor request failed (%s): %s", model, type(exc).__name__)
         return None
 
 
@@ -703,30 +744,37 @@ def respond(
     context: dict,
     history: list[dict] | None = None,
 ) -> tuple[str, str]:
-    """Return (reply, engine). engine is 'llm' or 'rule-based'."""
+    """Return (reply, engine): anthropic, ollama, openai or rule-based."""
+    system_prompt = build_system_prompt(language)
     context_summary = (
-        "Supplied application context (use only this; never invent missing details): "
-        f"{context}. "
-        "Supported schemes: Micro Finance (project up to ₹1,40,000, loan up to ₹1,25,000, "
-        "6.5%, 3 years, 3-month moratorium); Term Loan (project above ₹1,40,000 up to "
-        "₹50,00,000, loan up to ₹45,00,000, 8%, 7 years, 6-month moratorium). "
-        "Beneficiary contribution is 10%. Moratorium interest is never waived. "
-        f"Reply in language code '{language}'. Follow the required response structure and "
-        "never claim an AI recommendation is an official loan approval."
+        "LIVE APPLICATION CONTEXT (trusted user data; use only this and never "
+        "invent missing personal, market, bank, payment or scheme details):\n"
+        f"{json.dumps(context, ensure_ascii=False, default=str)}"
     )
-    llm_messages: list[dict] = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "system", "content": context_summary},
-    ]
-    for turn in (history or [])[-8:]:
-        role = turn.get("role")
-        content = (turn.get("content") or "").strip()
-        if role in {"user", "assistant"} and content:
-            llm_messages.append({"role": role, "content": content[:2000]})
-    llm_messages.append({"role": "user", "content": message})
-    reply = _llm_chat(llm_messages)
-    if reply:
-        return reply, "llm"
+    llm_messages = _normalise_messages(history, message)
+
+    if settings.anthropic_enabled:
+        reply = _anthropic_chat(f"{system_prompt}\n\n{context_summary}", llm_messages)
+        if reply:
+            return reply, "anthropic"
+
+    if settings.ai_provider in {"ollama", "openai"}:
+        base_url = settings.ai_base_url
+        model = settings.ai_model
+        api_key = "" if settings.ai_provider == "ollama" else settings.LLM_API_KEY
+        reply = _openai_chat(
+            [
+                {"role": "system", "content": system_prompt},
+                {"role": "system", "content": context_summary},
+                *llm_messages,
+            ],
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
+        )
+        if reply:
+            return reply, settings.ai_provider
+
     return _rule_based(message, language, context), "rule-based"
 
 

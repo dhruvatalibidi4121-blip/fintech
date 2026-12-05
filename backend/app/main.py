@@ -4,6 +4,7 @@ import logging
 import time
 import uuid
 from collections import defaultdict, deque
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -25,11 +26,14 @@ from app.api import (
     institutional,
     loans,
     market,
+    payments,
     reports,
+    subscriptions,
     users,
 )
 from app.integrations import bank_service
 from app.services import catalog as catalog_seed
+from app.services import subscriptions as subscription_seed
 
 logging.basicConfig(
     level=logging.INFO,
@@ -68,9 +72,9 @@ else:
     )
 
 
-def _error_payload(request: Request, code: str, message: str, details=None) -> dict:
+def _error_payload(request: Request, code: str, message: str, details=None) -> dict[str, Any]:
     request_id = getattr(request.state, "request_id", None)
-    payload = {"error": {"code": code, "message": message, "request_id": request_id}}
+    payload: dict[str, Any] = {"error": {"code": code, "message": message, "request_id": request_id}}
     if details is not None:
         payload["error"]["details"] = details
     # Keep FastAPI's conventional `detail` key for existing clients.
@@ -166,6 +170,7 @@ def on_startup() -> None:
     db = SessionLocal()
     try:
         catalog_seed.seed(db)
+        subscription_seed.seed_plans(db)
         logger.info("Database ready and reference data seeded")
     finally:
         db.close()
@@ -178,16 +183,19 @@ def health():
         "status": "ok",
         "app": settings.APP_NAME,
         "env": settings.ENV,
-        "llm": "enabled" if settings.llm_enabled else "rule-based-fallback",
+        "llm": settings.ai_provider if settings.llm_enabled else "rule-based-fallback",
+        "llm_model": settings.ai_model if settings.llm_enabled else None,
         "database": settings.DATABASE_URL.split("://")[0],
         "bank_integration": bank_service.connect_status()["state"],
     }
 
 
-
 for router in (
     auth.router,
     users.router,
+    subscriptions.plans_router,
+    subscriptions.router,
+    payments.router,
     catalog.router,
     market.router,
     loans.router,

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import {
   ArrowLeft,
+  CreditCard,
   Download,
   FileText,
   Loader2,
@@ -11,7 +12,15 @@ import {
 } from "lucide-react"
 import toast from "react-hot-toast"
 import { api, apiError } from "@/lib/api"
-import type { Recommendation, Report } from "@/lib/types"
+import { openRazorpayCheckout } from "@/lib/razorpay"
+import type {
+  CheckoutResponse,
+  PaymentConfig,
+  PremiumReportCatalogItem,
+  PremiumReportPurchase,
+  Recommendation,
+  Report,
+} from "@/lib/types"
 import { formatDate, inr } from "@/lib/utils"
 import { ConfidenceBadge, EmptyState, PageHeader } from "@/components/shared"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -71,10 +80,21 @@ export default function Reports() {
   const [open, setOpen] = useState(false)
   const [recs, setRecs] = useState<Recommendation[]>([])
   const [loans, setLoans] = useState<LoanOption[]>([])
-  const [form, setForm] = useState({ title: "", recommendation_id: "", loan_id: "", business_name: "" })
+  const [catalog, setCatalog] = useState<PremiumReportCatalogItem[]>([])
+  const [purchases, setPurchases] = useState<PremiumReportPurchase[]>([])
+  const [gateway, setGateway] = useState<PaymentConfig | null>(null)
+  const [buying, setBuying] = useState("")
+  const [form, setForm] = useState({
+    title: "",
+    recommendation_id: "",
+    loan_id: "",
+    business_name: "",
+    report_type: "feasibility",
+    purchase_id: "",
+  })
   const [creating, setCreating] = useState(false)
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true)
     try {
       if (reportId) {
@@ -90,9 +110,29 @@ export default function Reports() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [reportId, navigate])
 
-  useEffect(() => { load() }, [reportId])
+  useEffect(() => { void load() }, [load])
+
+  const loadExtras = useCallback(async () => {
+    try {
+      const [catalogRes, purchasesRes, gatewayRes] = await Promise.all([
+        api.get<PremiumReportCatalogItem[]>("/payments/reports/catalog"),
+        api.get<PremiumReportPurchase[]>("/payments/report-purchases"),
+        api.get<PaymentConfig>("/payments/config"),
+      ])
+      setCatalog(catalogRes.data)
+      setPurchases(purchasesRes.data)
+      setGateway(gatewayRes.data)
+    } catch {
+      setCatalog([])
+    }
+  }, [])
+
+  useEffect(() => {
+    if (reportId) return
+    void loadExtras()
+  }, [reportId, loadExtras])
 
   useEffect(() => {
     if (!open) return
@@ -100,8 +140,9 @@ export default function Reports() {
       .then(([r, l]) => {
         setRecs(r.data)
         setLoans(l.data)
-        if (r.data[0] && !form.recommendation_id) {
-          setForm((f) => ({ ...f, recommendation_id: r.data[0].id, business_name: r.data[0].business_name, title: `${r.data[0].business_name} — Feasibility & Business Plan` }))
+        const first = r.data[0]
+        if (first) {
+          setForm((f) => (f.recommendation_id ? f : { ...f, recommendation_id: first.id, business_name: first.business_name, title: `${first.business_name} — Feasibility & Business Plan` }))
         }
       })
       .catch(() => {})
@@ -166,6 +207,40 @@ export default function Reports() {
     }
   }
 
+  async function buyReport(report: PremiumReportCatalogItem) {
+    if (!gateway?.configured) {
+      toast.error(gateway?.message ?? "Payment Gateway Configuration Pending")
+      return
+    }
+    setBuying(report.type)
+    try {
+      const { data } = await api.post<CheckoutResponse>("/payments/reports/checkout", {
+        report_type: report.type,
+      })
+      await openRazorpayCheckout(
+        data,
+        async (response) => {
+          try {
+            await api.post("/payments/verify", {
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            })
+            toast.success(`${report.name} purchased`)
+            await loadExtras()
+          } catch (err) {
+            toast.error(apiError(err))
+          }
+        },
+        () => toast("Payment cancelled — no money was deducted"),
+      )
+    } catch (err) {
+      toast.error(apiError(err))
+    } finally {
+      setBuying("")
+    }
+  }
+
   async function create() {
     if (form.title.trim().length < 2) { toast.error("Add a title"); return }
     setCreating(true)
@@ -175,6 +250,8 @@ export default function Reports() {
         recommendation_id: form.recommendation_id || undefined,
         loan_id: form.loan_id || undefined,
         business_name: form.business_name,
+        report_type: form.report_type,
+        purchase_id: form.purchase_id || undefined,
         language: localStorage.getItem("gramsetu_lang") || "en",
       })
       toast.success("Feasibility report generated")
@@ -356,6 +433,41 @@ export default function Reports() {
         </div>
       )}
 
+      {catalog.length > 0 && (
+        <section>
+          <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="font-display text-xl font-semibold text-heading">Premium report store</h2>
+              <p className="text-[13px] text-muted">Buy a report once and generate it here. No subscription required.</p>
+            </div>
+            {!gateway?.configured && (
+              <span className="rounded-full bg-[#fdf3e2] px-3 py-1 text-[12px] font-bold text-[#8a5a12]">
+                {gateway?.message ?? "Payment Gateway Configuration Pending"}
+              </span>
+            )}
+          </div>
+          {purchases.some((p) => p.status === "paid") && (
+            <div className="mb-3 rounded-xl border border-forest-200 bg-forest-50/70 px-3 py-2 text-[13px] text-forest-700">
+              You have {purchases.filter((p) => p.status === "paid").length} unused premium report purchase(s). Select one when generating a report.
+            </div>
+          )}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {catalog.map((report) => (
+              <div key={report.type} className="card-surface flex flex-col">
+                <span className="grid size-9 place-items-center rounded-xl bg-forest-50 text-forest-600"><FileText className="size-4" /></span>
+                <h3 className="mt-2 text-sm font-bold text-ink">{report.name}</h3>
+                <p className="mt-1 flex-1 text-[12px] text-muted">{report.description}</p>
+                <p className="mt-2 font-display text-xl font-extrabold text-ink">{inr(report.price)}</p>
+                <p className="text-[11px] text-muted">one-time payment</p>
+                <button onClick={() => buyReport(report)} disabled={buying === report.type} className="btn-secondary mt-2 w-full justify-center !py-1.5 text-xs">
+                  {buying === report.type ? <Loader2 className="size-3.5 animate-spin" /> : <CreditCard className="size-3.5" />} Buy report
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>Generate a feasibility report</DialogTitle></DialogHeader>
@@ -377,6 +489,31 @@ export default function Reports() {
                 <option value="">Use latest loan</option>
                 {loans.map((l) => <option key={l.id} value={l.id}>{inr(l.project_cost, true)} project · {inr(l.eligible_loan, true)} loan</option>)}
               </select>
+            </div>
+            <div>
+              <label className="field-label">Report type</label>
+              <select
+                value={form.purchase_id}
+                onChange={(e) => {
+                  const purchase = purchases.find((p) => p.id === e.target.value)
+                  setForm((f) => ({
+                    ...f,
+                    purchase_id: e.target.value,
+                    report_type: purchase?.report_type ?? "feasibility",
+                  }))
+                }}
+                className="field-input"
+              >
+                <option value="">Feasibility report (included in plan)</option>
+                {purchases.filter((p) => p.status === "paid").map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.report_type.replace(/_/g, " ")} · paid {inr(p.amount)}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-[12px] text-muted">
+                Premium report types need a prior purchase. The free plan includes no detailed feasibility reports.
+              </p>
             </div>
             <button onClick={create} disabled={creating} className="btn-primary w-full">{creating ? <Loader2 className="size-4 animate-spin" /> : <FileText className="size-4" />} Generate report</button>
           </div>

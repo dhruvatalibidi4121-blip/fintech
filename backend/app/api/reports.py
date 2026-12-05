@@ -13,10 +13,12 @@ from app.models import (
     FeasibilityReport,
     LoanCalculation,
     MarketAnalysis,
+    PremiumReportPurchase,
     User,
 )
 from app.schemas import ReportCreate, ReportOut
 from app.services import finance
+from app.services import subscriptions as subscription_service
 from app.services.report import build_report
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -252,6 +254,32 @@ def create_report(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    report_type = payload.report_type or "feasibility"
+    definition = subscription_service.get_report_definition(report_type)
+    if definition is None:
+        raise HTTPException(status_code=400, detail="Unknown report type")
+
+    purchase: PremiumReportPurchase | None = None
+    if payload.purchase_id:
+        purchase = db.get(PremiumReportPurchase, payload.purchase_id)
+        if not purchase or purchase.user_id != user.id:
+            raise HTTPException(status_code=404, detail="Report purchase not found")
+        if purchase.status != "paid":
+            raise HTTPException(status_code=402, detail="Report purchase is not paid")
+        if purchase.report_id:
+            raise HTTPException(status_code=409, detail="Report purchase already used")
+        if purchase.report_type != report_type:
+            raise HTTPException(
+                status_code=400, detail="Report type does not match the purchase"
+            )
+    elif report_type != "feasibility":
+        raise HTTPException(
+            status_code=402,
+            detail="Purchase this premium report from Plans & Pricing before generating it.",
+        )
+    else:
+        subscription_service.enforce_quota(db, user, "feasibility_reports", 1)
+
     rec, analysis, loan = _resolve_entities(
         db, user, payload.recommendation_id, payload.analysis_id, payload.loan_id
     )
@@ -278,12 +306,25 @@ def create_report(
         "break_even_months": rec.break_even_months if rec else None,
         "compared_count": len(comparison),
     }
+    if payload.location_label:
+        location_label = payload.location_label
+    elif analysis is not None:
+        analysis_payload = analysis.payload or {}
+        location_label = (
+            f"{analysis_payload.get('village', '')}, "
+            f"{analysis_payload.get('district', '')}"
+        ).strip(", ")
+    elif user.profile is not None:
+        location_label = f"{user.profile.village}, {user.profile.district}".strip(
+            ", "
+        )
+    else:
+        location_label = ""
     report = FeasibilityReport(
         user_id=user.id,
         title=payload.title,
         business_name=payload.business_name or (rec.business_name if rec else "Business plan"),
-        location_label=payload.location_label
-        or f"{(analysis.payload or {}).get('village', '')}, {(analysis.payload or {}).get('district', '')}".strip(", "),
+        location_label=location_label,
         recommendation_id=rec.id if rec else None,
         loan_id=loan.id if loan else None,
         status="generated",
@@ -293,6 +334,15 @@ def create_report(
         is_demo=bool(analysis.is_demo) if analysis else True,
     )
     db.add(report)
+    db.flush()
+    if purchase is not None:
+        purchase.status = "consumed"
+        purchase.report_id = report.id
+        purchase.consumed_at = subscription_service.now_utc()
+    else:
+        subscription_service.consume_quota(
+            db, user, "feasibility_reports", 1
+        )
     db.commit()
     db.refresh(report)
     return report

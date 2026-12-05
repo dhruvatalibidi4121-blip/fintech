@@ -10,6 +10,7 @@ from app.integrations.bank_service import (  # noqa: F401
     LIVE,
     PENDING,
     BankStateError,
+    BankValidationError,
     check_eligibility,
     connect_status,
     current_state,

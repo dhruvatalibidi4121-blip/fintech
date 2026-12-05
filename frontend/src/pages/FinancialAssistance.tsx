@@ -14,6 +14,12 @@ type OfficialScheme = {
   benefits: string[]; documents: string[]; official_url: string; image_note: string;
 }
 type LocalRule = { code: string; name: string; description: string; max_project_cost: number; max_loan_amount: number; interest_rate: number; tenure_years: number; moratorium_months: number; beneficiary_contribution_pct: number; official_url: string }
+type EligibilityMatch = { scheme_code: string; scheme_name: string; eligible: boolean; required_margin: number; max_loan_amount: number; interest_rate: number; reasons: string[] }
+type EligibilityResult = {
+  matches: EligibilityMatch[]
+  recommended_scheme: EligibilityMatch | null
+  disclaimer: string
+}
 
 const COPY = {
   en: {
@@ -78,7 +84,7 @@ export default function FinancialAssistance() {
   const [connectStatus, setConnectStatus] = useState<BankConnectStatus | null>(null)
   const [partnerProducts, setPartnerProducts] = useState<PartnerProductsResponse | null>(null)
   const [selected, setSelected] = useState<BankProduct | null>(null)
-  const [eligibility, setEligibility] = useState<any>(null)
+  const [eligibility, setEligibility] = useState<EligibilityResult | null>(null)
   const [checking, setChecking] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [form, setForm] = useState({
@@ -116,7 +122,7 @@ export default function FinancialAssistance() {
   async function runEligibility() {
     setChecking(true)
     try {
-      const { data } = await api.post("/financial/eligibility-check", {
+      const { data } = await api.post<EligibilityResult>("/financial/eligibility-check", {
         project_cost: form.project_cost, available_margin: form.available_margin, requested_amount: form.requested_amount, business_type: form.business_type,
       })
       setEligibility(data)
@@ -127,10 +133,16 @@ export default function FinancialAssistance() {
     if (!selected) return
     if (!form.consent_to_share) { toast.error("Consent is required before sharing details."); return }
     setSubmitting(true)
+    // Bank-partner API products are not stored in our local catalog, so only
+    // send a catalog id for locally-listed products and always send the
+    // bank/product names for a traceable enquiry.
+    const localProduct = products.find((p) => p.id === selected.id)
     try {
       const { data } = await api.post<LoanEnquiry>("/financial/enquiries", {
-        bank_product_id: selected.id,
-        institution_id: selected.institution_id,
+        bank_product_id: localProduct?.id,
+        institution_id: localProduct?.institution_id ?? undefined,
+        bank_name: selected.bank_name,
+        product_name: selected.product_name,
         scheme_code: eligibility?.recommended_scheme?.scheme_code || "",
         business_name: form.business_name,
         business_type: form.business_type,
@@ -169,6 +181,8 @@ export default function FinancialAssistance() {
       : connectStatus?.indicator === "yellow"
         ? { border: "border-amber-200", bg: "bg-amber-50", text: "text-amber-900", dot: "bg-amber-400" }
         : { border: "border-red-200", bg: "bg-red-50", text: "text-red-900", dot: "bg-red-500" }
+  const indicatorEmoji =
+    connectStatus?.indicator === "green" ? "🟢" : connectStatus?.indicator === "yellow" ? "🟡" : "🔴"
   const submitLabel =
     connectStatus?.state === "live" ? "Apply" : connectStatus?.state === "demo" ? "Submit demo enquiry" : "Express interest"
   const applicationProcess =
@@ -187,7 +201,9 @@ export default function FinancialAssistance() {
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <b>Bank Integration Status:</b>
-              <span className="rounded-full bg-white/70 px-2 py-0.5 text-[12px] font-bold">{connectStatus?.label ?? "Checking…"}</span>
+              <span className="rounded-full bg-white/70 px-2 py-0.5 text-[12px] font-bold">
+                {indicatorEmoji} {connectStatus?.label ?? "Checking…"}
+              </span>
               {connectStatus?.provider && <span className="text-[12px]">Provider: {connectStatus.provider}</span>}
             </div>
             <p>{connectStatus?.message ?? t.pending}</p>
@@ -267,7 +283,7 @@ export default function FinancialAssistance() {
           {eligibility && (
             <div className="mt-4 space-y-2">
               {eligibility.recommended_scheme && <div className="rounded-lg border border-forest-200 bg-forest-50 p-3 text-[13px] text-forest-900"><b>Recommended (indicative):</b> {eligibility.recommended_scheme.scheme_name}</div>}
-              {eligibility.matches?.map((m:any) => (
+              {eligibility.matches?.map((m) => (
                 <div key={m.scheme_code} className={`rounded-lg border p-3 text-[13px] ${m.eligible ? "border-forest-100 bg-white" : "border-[#F1E3D3] bg-[#FFF9F2]"}`}>
                   <div className="flex items-center justify-between gap-2"><span className="font-semibold text-ink">{m.scheme_name}</span><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${m.eligible ? "bg-forest-50 text-forest-700" : "bg-amber-100 text-amber-800"}`}>{m.eligible ? "Indicatively eligible" : "Needs review"}</span></div>
                   <p className="mt-1 text-muted">{m.reasons?.join(" ")}</p>
@@ -354,7 +370,9 @@ export default function FinancialAssistance() {
                 {!!p.eligibility?.length && <p className="mt-1 text-[13px] text-muted"><span className="font-semibold text-ink">Eligibility:</span> {p.eligibility.slice(0,3).join(" • ")}</p>}
                 {!!p.required_documents?.length && <p className="mt-1 text-[13px] text-muted"><span className="font-semibold text-ink">Documents:</span> {p.required_documents.slice(0,3).join(" • ")}</p>}
                 {p.official_url && <a href={p.official_url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[13px] font-semibold text-forest-700 hover:underline">Partner site <ExternalLink className="size-3.5" /></a>}
-                <p className="mt-2 text-[11px] text-muted">Use a listed product above to submit an enquiry through this platform.</p>
+                <div className="mt-3 flex items-center justify-end">
+                  <button className="btn-secondary !py-1.5 !px-3 text-[13px]" onClick={() => setSelected(p)}><Send className="size-3.5" /> {submitLabel}</button>
+                </div>
               </div>
             ))}
           </div>

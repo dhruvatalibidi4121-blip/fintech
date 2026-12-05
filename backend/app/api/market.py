@@ -12,12 +12,14 @@ from app.models import (
     User,
 )
 from app.schemas import (
+    CompetitorOut,
     MarketRequest,
     MarketResponse,
     RecommendationOut,
     RecommendationRequest,
 )
 from app.services import market as market_service
+from app.services import subscriptions as subscription_service
 
 router = APIRouter(prefix="/market", tags=["market"])
 
@@ -52,7 +54,7 @@ def analyse(
             "payload": analysis.payload,
             "created_at": analysis.created_at.isoformat(),
         },
-        competitors=competitors,
+        competitors=[CompetitorOut.model_validate(c) for c in competitors],
         gaps=(analysis.payload or {}).get("gaps", []),
     )
 
@@ -153,8 +155,11 @@ def recommend(
             detail="Run a village market analysis first to generate recommendations.",
         )
 
+    _, allowed_count = subscription_service.enforce_quota(
+        db, user, "recommendations", payload.limit
+    )
     rows = market_service.generate_recommendations(
-        db, analysis, payload.available_capital, payload.category, payload.limit
+        db, analysis, payload.available_capital, payload.category, allowed_count
     )
     # Replace any prior recommendations for this analysis to avoid duplicates.
     db.query(BusinessRecommendation).filter(
@@ -184,6 +189,10 @@ def recommend(
         )
         db.add(rec)
         created.append(rec)
+    if created:
+        subscription_service.consume_quota(
+            db, user, "recommendations", len(created)
+        )
     db.commit()
     for rec in created:
         db.refresh(rec)

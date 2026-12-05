@@ -7,9 +7,18 @@ import re
 from fpdf import FPDF
 
 _REPLACEMENTS = {
-    "\u2014": "-", "\u2013": "-", "\u2022": "-", "\u2018": "'", "\u2019": "'",
-    "\u201c": '"', "\u201d": '"', "\u20b9": "Rs ", "\u00b7": "|", "\u2026": "...",
-    "\u0ca0": "", "\u00a0": " ",
+    "\u2014": "-",
+    "\u2013": "-",
+    "\u2022": "-",
+    "\u2018": "'",
+    "\u2019": "'",
+    "\u201c": '"',
+    "\u201d": '"',
+    "\u20b9": "Rs ",
+    "\u00b7": "|",
+    "\u2026": "...",
+    "\u0ca0": "",
+    "\u00a0": " ",
 }
 
 _FONT_CANDIDATES = {
@@ -160,7 +169,14 @@ def _sanitize(text: str, unicode_mode: bool = False) -> str:
 
 
 class ReportPDF(FPDF):
-    def __init__(self, *args, lang: str = "en", labels: dict | None = None, unicode_font: str | None = None, **kwargs):
+    def __init__(
+        self,
+        *args,
+        lang: str = "en",
+        labels: dict | None = None,
+        unicode_font: str | None = None,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
         self.lang = lang
         self.labels = labels or _labels(lang)
@@ -188,12 +204,16 @@ class ReportPDF(FPDF):
     def cell(self, w=0, h=None, text="", *args, **kwargs):
         if h is None:
             h = 6
-        return super().cell(w, h, _sanitize(str(text), self.unicode_mode), *args, **kwargs)
+        return super().cell(
+            w, h, _sanitize(str(text), self.unicode_mode), *args, **kwargs
+        )
 
     def multi_cell(self, w=0, h=None, text="", *args, **kwargs):
         if h is None:
             h = 6
-        return super().multi_cell(w, h, _sanitize(str(text), self.unicode_mode), *args, **kwargs)
+        return super().multi_cell(
+            w, h, _sanitize(str(text), self.unicode_mode), *args, **kwargs
+        )
 
     def header(self) -> None:
         self.set_fill_color(8, 107, 80)
@@ -213,7 +233,8 @@ class ReportPDF(FPDF):
         self._font("", 7)
         self.set_text_color(120, 132, 126)
         self.cell(
-            0, 8,
+            0,
+            8,
             f"{self.labels['generated']} {datetime.now():%d %b %Y} · {self.labels['footer']} {self.labels['page']} {self.page_no()}/{{nb}}",
             align="C",
         )
@@ -230,9 +251,29 @@ def _section(pdf: ReportPDF, title: str) -> None:
     pdf.ln(1)
 
 
+def _safe_multi_cell(pdf: ReportPDF, w: float, h: float, text: str) -> None:
+    text = str(text or "")
+    text = text.replace("\t", " ")
+    def _soften(token: str, limit: int = 40) -> str:
+        if len(token) <= limit:
+            return token
+        return " ".join(token[i:i+limit] for i in range(0, len(token), limit))
+    text = " ".join(_soften(t) for t in text.split(" "))
+    try:
+        pdf.multi_cell(w, h, text, new_x="LMARGIN", new_y="NEXT")
+    except Exception:
+        pdf.set_x(pdf.l_margin)
+        for chunk in [text[i:i+120] for i in range(0, max(len(text), 1), 120)]:
+            try:
+                pdf.multi_cell(w, h, chunk, new_x="LMARGIN", new_y="NEXT")
+            except Exception:
+                pdf.set_x(pdf.l_margin)
+                pdf.ln(h)
+
+
 def _body(pdf: ReportPDF, text: str) -> None:
     pdf._font("", 9.5)
-    pdf.multi_cell(0, 5.5, text)
+    _safe_multi_cell(pdf, 0, 5.5, text)
     pdf.ln(1)
 
 
@@ -260,7 +301,14 @@ def build_report(payload: dict, meta: dict) -> bytes:
     effective_lang = lang if (unicode_font or lang == "en") else "en"
     if effective_lang != lang:
         labels = _labels("en")
-    pdf = ReportPDF(orientation="P", unit="mm", format="A4", lang=effective_lang, labels=labels, unicode_font=unicode_font)
+    pdf = ReportPDF(
+        orientation="P",
+        unit="mm",
+        format="A4",
+        lang=effective_lang,
+        labels=labels,
+        unicode_font=unicode_font,
+    )
     pdf.set_auto_page_break(auto=True, margin=18)
     pdf.alias_nb_pages()
     pdf.add_page()
@@ -270,59 +318,126 @@ def build_report(payload: dict, meta: dict) -> bytes:
     pdf.multi_cell(0, 9, meta.get("title", labels["title"]))
     pdf.set_text_color(100, 117, 109)
     pdf._font("", 9)
-    pdf.cell(0, 6, f"{labels['prepared_for']}: {meta.get('user_name', 'Entrepreneur')}", new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(0, 6, f"{labels['location']}: {meta.get('location', '—')}", new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(0, 6, f"{labels['generated']}: {datetime.now():%d %b %Y, %H:%M}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(
+        0,
+        6,
+        f"{labels['prepared_for']}: {meta.get('user_name', 'Entrepreneur')}",
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    pdf.cell(
+        0,
+        6,
+        f"{labels['location']}: {meta.get('location', '—')}",
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    pdf.cell(
+        0,
+        6,
+        f"{labels['generated']}: {datetime.now():%d %b %Y, %H:%M}",
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
     pdf.ln(2)
     S = labels["sections"]
 
     profile = payload.get("profile", {})
     _section(pdf, S["profile"])
     L = {
-        "en": ["Full name","Mobile","State / District","Block / Gram Panchayat","Village","Business experience","Available margin capital"],
-        "kn": ["ಪೂರ್ಣ ಹೆಸರು","ಮೊಬೈಲ್","ರಾಜ್ಯ / ಜಿಲ್ಲೆ","ತಾಲೂಕು / ಗ್ರಾ.ಪಂ.","ಗ್ರಾಮ","ವ್ಯಾಪಾರ ಅನುಭವ","ಲಭ್ಯ ಬಂಡವಾಳ"],
-        "hi": ["पूरा नाम","मोबाइल","राज्य / जिला","ब्लॉक / ग्राम पंचायत","गाँव","व्यवसाय अनुभव","उपलब्ध पूंजी"],
-    }[pdf.lang if pdf.lang in ("en","kn","hi") else "en"]
-    _kv(pdf, [
-        (L[0], str(profile.get("full_name", meta.get("user_name", "—")))),
-        (L[1], str(profile.get("mobile", "—"))),
-        (L[2], f"{profile.get('state', '—')} / {profile.get('district', '—')}"),
-        (L[3], f"{profile.get('block', '—')} / {profile.get('gram_panchayat', '—')}"),
-        (L[4], str(profile.get("village", "—"))),
-        (L[5], str(profile.get("business_experience", "—"))),
-        (L[6], _money(profile.get("available_capital"))),
-    ])
+        "en": [
+            "Full name",
+            "Mobile",
+            "State / District",
+            "Block / Gram Panchayat",
+            "Village",
+            "Business experience",
+            "Available margin capital",
+        ],
+        "kn": [
+            "ಪೂರ್ಣ ಹೆಸರು",
+            "ಮೊಬೈಲ್",
+            "ರಾಜ್ಯ / ಜಿಲ್ಲೆ",
+            "ತಾಲೂಕು / ಗ್ರಾ.ಪಂ.",
+            "ಗ್ರಾಮ",
+            "ವ್ಯಾಪಾರ ಅನುಭವ",
+            "ಲಭ್ಯ ಬಂಡವಾಳ",
+        ],
+        "hi": [
+            "पूरा नाम",
+            "मोबाइल",
+            "राज्य / जिला",
+            "ब्लॉक / ग्राम पंचायत",
+            "गाँव",
+            "व्यवसाय अनुभव",
+            "उपलब्ध पूंजी",
+        ],
+    }[pdf.lang if pdf.lang in ("en", "kn", "hi") else "en"]
+    _kv(
+        pdf,
+        [
+            (L[0], str(profile.get("full_name", meta.get("user_name", "—")))),
+            (L[1], str(profile.get("mobile", "—"))),
+            (L[2], f"{profile.get('state', '—')} / {profile.get('district', '—')}"),
+            (
+                L[3],
+                f"{profile.get('block', '—')} / {profile.get('gram_panchayat', '—')}",
+            ),
+            (L[4], str(profile.get("village", "—"))),
+            (L[5], str(profile.get("business_experience", "—"))),
+            (L[6], _money(profile.get("available_capital"))),
+        ],
+    )
 
     location = payload.get("location", {})
     _section(pdf, S["location"])
-    _body(pdf, f"{location.get('village', '')}, {location.get('block', '')}, "
-               f"{location.get('district', '')}, {location.get('state', '')}. "
-               f"Catchment radius analysed: {location.get('radius_km', '—')} km.")
+    _body(
+        pdf,
+        f"{location.get('village', '')}, {location.get('block', '')}, "
+        f"{location.get('district', '')}, {location.get('state', '')}. "
+        f"Catchment radius analysed: {location.get('radius_km', '—')} km.",
+    )
 
     business = payload.get("business", {})
     _section(pdf, S["business"])
-    _body(pdf, business.get("description") or f"Proposed enterprise: {business.get('name', '—')}. "
-               f"Category: {business.get('category', '—')}.")
+    _body(
+        pdf,
+        business.get("description")
+        or f"Proposed enterprise: {business.get('name', '—')}. "
+        f"Category: {business.get('category', '—')}.",
+    )
 
     market = payload.get("market", {})
     _section(pdf, S["market"])
-    _kv(pdf, [
-        ("Demand index (0-100)", str(market.get("demand_index", "—"))),
-        ("Purchasing power index", str(market.get("purchasing_power_index", "—"))),
-        ("Accessibility score", str(market.get("accessibility_score", "—"))),
-        ("Mapped competitors", str(market.get("competitor_count", "—"))),
-        ("Data source", str(market.get("data_source", "—"))),
-        ("Confidence", str(market.get("confidence", "—"))),
-    ])
+    _kv(
+        pdf,
+        [
+            ("Demand index (0-100)", str(market.get("demand_index", "—"))),
+            ("Purchasing power index", str(market.get("purchasing_power_index", "—"))),
+            ("Accessibility score", str(market.get("accessibility_score", "—"))),
+            ("Mapped competitors", str(market.get("competitor_count", "—"))),
+            ("Data source", str(market.get("data_source", "—"))),
+            ("Confidence", str(market.get("confidence", "—"))),
+        ],
+    )
 
     _section(pdf, S["population"])
     pop = market.get("population_estimate", {})
-    _kv(pdf, [
-        ("Estimated population", f"{int(pop.get('population', 0)):,}" if pop.get("population") else "—"),
-        ("Estimated households", f"{int(pop.get('households', 0)):,}" if pop.get("households") else "—"),
-        ("Potential customers", f"{int(market.get('potential_customers', 0)):,}"),
-        ("Estimate source", str(pop.get("source", "Demonstration estimate"))),
-    ])
+    _kv(
+        pdf,
+        [
+            (
+                "Estimated population",
+                f"{int(pop.get('population', 0)):,}" if pop.get("population") else "—",
+            ),
+            (
+                "Estimated households",
+                f"{int(pop.get('households', 0)):,}" if pop.get("households") else "—",
+            ),
+            ("Potential customers", f"{int(market.get('potential_customers', 0)):,}"),
+            ("Estimate source", str(pop.get("source", "Demonstration estimate"))),
+        ],
+    )
     if pop.get("assumptions"):
         _body(pdf, f"Assumptions: {pop['assumptions']}")
 
@@ -330,33 +445,53 @@ def build_report(payload: dict, meta: dict) -> bytes:
     comps = payload.get("competitors", [])
     if comps:
         for c in comps[:20]:
-            pdf.cell(0, 5.5, f"- {c.get('name', 'Unnamed')} · {c.get('category', '')} · "
-                             f"{c.get('distance_km', '?')} km · {c.get('source', '')}",
-                     new_x="LMARGIN", new_y="NEXT")
+            pdf.cell(
+                0,
+                5.5,
+                f"- {c.get('name', 'Unnamed')} · {c.get('category', '')} · "
+                f"{c.get('distance_km', '?')} km · {c.get('source', '')}",
+                new_x="LMARGIN",
+                new_y="NEXT",
+            )
     else:
-        _body(pdf, "No competitor listings available for this catchment (demonstration mode). "
-                   "An absent map listing is not proof that no competitor exists.")
-    _body(pdf, "Note: an absent map listing must be verified on the ground before investing.")
+        _body(
+            pdf,
+            "No competitor listings available for this catchment (demonstration mode). "
+            "An absent map listing is not proof that no competitor exists.",
+        )
+    _body(
+        pdf,
+        "Note: an absent map listing must be verified on the ground before investing.",
+    )
 
     _section(pdf, S["gaps"])
     gaps = payload.get("gaps", [])
     if gaps:
         for g in gaps[:8]:
-            _body(pdf, f"- {g.get('category_name', g.get('category'))}: supply {g.get('supply_listings', 0)} listing(s), "
-                       f"gap level {g.get('gap_level', '—')}.")
+            _body(
+                pdf,
+                f"- {g.get('category_name', g.get('category'))}: supply {g.get('supply_listings', 0)} listing(s), "
+                f"gap level {g.get('gap_level', '—')}.",
+            )
     else:
         _body(pdf, "No significant supply gaps detected in the analysed category set.")
 
     rec = payload.get("recommendation", {})
     _section(pdf, S["recommendation"])
-    _kv(pdf, [
-        ("Recommended business", str(rec.get("business_name", business.get("name", "—")))),
-        ("Opportunity score", f"{rec.get('opportunity_score', '—')} / 100"),
-        ("Estimated investment", _money(rec.get("estimated_investment"))),
-        ("Demand level", str(rec.get("demand_level", "—"))),
-        ("Competition level", str(rec.get("competition_level", "—"))),
-        ("Break-even period", f"{rec.get('break_even_months', '—')} months"),
-    ])
+    _kv(
+        pdf,
+        [
+            (
+                "Recommended business",
+                str(rec.get("business_name", business.get("name", "—"))),
+            ),
+            ("Opportunity score", f"{rec.get('opportunity_score', '—')} / 100"),
+            ("Estimated investment", _money(rec.get("estimated_investment"))),
+            ("Demand level", str(rec.get("demand_level", "—"))),
+            ("Competition level", str(rec.get("competition_level", "—"))),
+            ("Break-even period", f"{rec.get('break_even_months', '—')} months"),
+        ],
+    )
     if rec.get("reasoning"):
         _body(pdf, f"Why recommended: {rec['reasoning']}")
 
@@ -364,7 +499,18 @@ def build_report(payload: dict, meta: dict) -> bytes:
     if len(comparison) > 1:
         _section(pdf, S["comparison"])
         names = [str(r.get("business_name", "Option")) for r in comparison]
-        _body(pdf, ("ಆಯ್ಕೆ ಮಾಡಿದ ಆಯ್ಕೆಗಳ ಪಕ್ಕಾ-ಪಕ್ಕ ಹೋಲಿಕೆ: " if pdf.lang=='kn' else "चयनित विकल्पों की साथ-साथ तुलना: " if pdf.lang=='hi' else "Side-by-side comparison of selected options: ") + " vs ".join(names) + ".")
+        _body(
+            pdf,
+            (
+                "ಆಯ್ಕೆ ಮಾಡಿದ ಆಯ್ಕೆಗಳ ಪಕ್ಕಾ-ಪಕ್ಕ ಹೋಲಿಕೆ: "
+                if pdf.lang == "kn"
+                else "चयनित विकल्पों की साथ-साथ तुलना: "
+                if pdf.lang == "hi"
+                else "Side-by-side comparison of selected options: "
+            )
+            + " vs ".join(names)
+            + ".",
+        )
         metric_w = 52
         col_w = max(40, min(65, int((190 - metric_w) / len(comparison))))
         headers = [labels["metric"]] + [n[:22] for n in names]
@@ -374,18 +520,78 @@ def build_report(payload: dict, meta: dict) -> bytes:
             pdf.cell(w, 6, hdr, border=1, align="C" if i > 0 else "L")
         pdf.ln()
         row_labels = {
-            "en": ["Opportunity score","Category","Estimated investment","Monthly revenue","Monthly expenses","Monthly profit","Break-even period","Demand level","Competition level","Potential customers"],
-            "kn": ["ಅವಕಾಶ ಅಂಕ","ವರ್ಗ","ಅಂದಾಜು ಹೂಡಿಕೆ","ಮಾಸಿಕ ಆದಾಯ","ಮಾಸಿಕ ವೆಚ್ಚ","ಮಾಸಿಕ ಲಾಭ","ಬ್ರೇಕ್-ಈವನ್ ಅವಧಿ","ಬೇಡಿಕೆ ಮಟ್ಟ","ಸ್ಪರ್ಧೆ ಮಟ್ಟ","ಸಂಭಾವ್ಯ ಗ್ರಾಹಕರು"],
-            "hi": ["अवसर स्कोर","श्रेणी","अनुमानित निवेश","मासिक राजस्व","मासिक व्यय","मासिक लाभ","ब्रेक-ईवन अवधि","मांग स्तर","प्रतिस्पर्धा स्तर","संभावित ग्राहक"],
-        }.get(pdf.lang, ["Opportunity score","Category","Estimated investment","Monthly revenue","Monthly expenses","Monthly profit","Break-even period","Demand level","Competition level","Potential customers"])
+            "en": [
+                "Opportunity score",
+                "Category",
+                "Estimated investment",
+                "Monthly revenue",
+                "Monthly expenses",
+                "Monthly profit",
+                "Break-even period",
+                "Demand level",
+                "Competition level",
+                "Potential customers",
+            ],
+            "kn": [
+                "ಅವಕಾಶ ಅಂಕ",
+                "ವರ್ಗ",
+                "ಅಂದಾಜು ಹೂಡಿಕೆ",
+                "ಮಾಸಿಕ ಆದಾಯ",
+                "ಮಾಸಿಕ ವೆಚ್ಚ",
+                "ಮಾಸಿಕ ಲಾಭ",
+                "ಬ್ರೇಕ್-ಈವನ್ ಅವಧಿ",
+                "ಬೇಡಿಕೆ ಮಟ್ಟ",
+                "ಸ್ಪರ್ಧೆ ಮಟ್ಟ",
+                "ಸಂಭಾವ್ಯ ಗ್ರಾಹಕರು",
+            ],
+            "hi": [
+                "अवसर स्कोर",
+                "श्रेणी",
+                "अनुमानित निवेश",
+                "मासिक राजस्व",
+                "मासिक व्यय",
+                "मासिक लाभ",
+                "ब्रेक-ईवन अवधि",
+                "मांग स्तर",
+                "प्रतिस्पर्धा स्तर",
+                "संभावित ग्राहक",
+            ],
+        }.get(
+            pdf.lang,
+            [
+                "Opportunity score",
+                "Category",
+                "Estimated investment",
+                "Monthly revenue",
+                "Monthly expenses",
+                "Monthly profit",
+                "Break-even period",
+                "Demand level",
+                "Competition level",
+                "Potential customers",
+            ],
+        )
         rows = [
             (row_labels[0], lambda r: f"{r.get('opportunity_score', '—')} / 100"),
-            (row_labels[1], lambda r: str(r.get("category", "—")).replace("_", " ").title()),
+            (
+                row_labels[1],
+                lambda r: str(r.get("category", "—")).replace("_", " ").title(),
+            ),
             (row_labels[2], lambda r: _money(r.get("estimated_investment"))),
             (row_labels[3], lambda r: _money(r.get("monthly_revenue"))),
             (row_labels[4], lambda r: _money(r.get("monthly_expenses"))),
             (row_labels[5], lambda r: _money(r.get("monthly_profit"))),
-            (row_labels[6], lambda r: f"{r.get('break_even_months', '—')} " + ("ತಿಂಗಳು" if pdf.lang=='kn' else "माह" if pdf.lang=='hi' else "months")),
+            (
+                row_labels[6],
+                lambda r: f"{r.get('break_even_months', '—')} "
+                + (
+                    "ತಿಂಗಳು"
+                    if pdf.lang == "kn"
+                    else "माह"
+                    if pdf.lang == "hi"
+                    else "months"
+                ),
+            ),
             (row_labels[7], lambda r: str(r.get("demand_level", "—")).title()),
             (row_labels[8], lambda r: str(r.get("competition_level", "—")).title()),
             (row_labels[9], lambda r: str(r.get("potential_customers", "—"))),
@@ -409,19 +615,63 @@ def build_report(payload: dict, meta: dict) -> bytes:
             pdf._font("", 8.5)
             reasoning = row.get("reasoning")
             if reasoning:
-                pdf.multi_cell(0, 4.8, ("കാരണം: " if pdf.lang=='kn' else "कारण: " if pdf.lang=='hi' else "Why: ") + str(reasoning))
+                _safe_multi_cell(
+                    pdf,
+                    0,
+                    4.8,
+                    (
+                        "ಕಾರണം: "
+                        if pdf.lang == "kn"
+                        else "कारण: "
+                        if pdf.lang == "hi"
+                        else "Why: "
+                    )
+                    + str(reasoning),
+                )
             risks = row.get("risks") or []
             if risks:
-                pdf.multi_cell(0, 4.8, ("അപாயങ്ങൾ: " if pdf.lang=='kn' else "जोखिम: " if pdf.lang=='hi' else "Risks: ") + "; ".join(str(x) for x in risks[:4]))
+                _safe_multi_cell(
+                    pdf,
+                    0,
+                    4.8,
+                    (
+                        "ಅಪಾಯಗಳು: "
+                        if pdf.lang == "kn"
+                        else "जोखिम: "
+                        if pdf.lang == "hi"
+                        else "Risks: "
+                    )
+                    + "; ".join(str(x) for x in risks[:4]),
+                )
             pricing = row.get("pricing") or {}
             if isinstance(pricing, dict) and pricing:
                 sp = pricing.get("suggested_selling_price")
                 gm = pricing.get("gross_margin_pct")
                 parts = []
-                if sp: parts.append(("നിർദ്ദേശിച്ച വില " if pdf.lang=='kn' else "सुझाया मूल्य " if pdf.lang=='hi' else "Suggested price ") + _money(sp))
-                if gm: parts.append(("ಗ್ರಾಸ್ ಮಾರ್ಜಿನ್ " if pdf.lang=='kn' else "सकल मार्जिन " if pdf.lang=='hi' else "Gross margin ") + f"{gm}%")
+                if sp:
+                    parts.append(
+                        (
+                            "നിർദ്ദേശിച്ച വില "
+                            if pdf.lang == "kn"
+                            else "सुझाया मूल्य "
+                            if pdf.lang == "hi"
+                            else "Suggested price "
+                        )
+                        + _money(sp)
+                    )
+                if gm:
+                    parts.append(
+                        (
+                            "ಗ್ರಾಸ್ ಮಾರ್ಜಿನ್ "
+                            if pdf.lang == "kn"
+                            else "सकल मार्जिन "
+                            if pdf.lang == "hi"
+                            else "Gross margin "
+                        )
+                        + f"{gm}%"
+                    )
                 if parts:
-                    pdf.multi_cell(0, 4.8, " | ".join(parts))
+                    _safe_multi_cell(pdf, 0, 4.8, " | ".join(parts))
             pdf.ln(0.5)
 
     _section(pdf, S["swot"])
@@ -438,26 +688,47 @@ def build_report(payload: dict, meta: dict) -> bytes:
 
     pricing = payload.get("pricing", {})
     _section(pdf, S["pricing"])
-    _kv(pdf, [
-        ("Suggested selling price", _money(pricing.get("suggested_selling_price"))),
-        ("Estimated unit cost", _money(pricing.get("estimated_unit_cost"))),
-        ("Gross margin", f"{pricing.get('gross_margin_pct', '—')}%"),
-        ("Competitor price range", str(pricing.get("competitor_price_range", "Not verified"))),
-    ])
-    _body(pdf, "Pricing is an AI-generated suggestion. Observed market prices are labelled separately when available.")
+    _kv(
+        pdf,
+        [
+            ("Suggested selling price", _money(pricing.get("suggested_selling_price"))),
+            ("Estimated unit cost", _money(pricing.get("estimated_unit_cost"))),
+            ("Gross margin", f"{pricing.get('gross_margin_pct', '—')}%"),
+            (
+                "Competitor price range",
+                str(pricing.get("competitor_price_range", "Not verified")),
+            ),
+        ],
+    )
+    _body(
+        pdf,
+        "Pricing is an AI-generated suggestion. Observed market prices are labelled separately when available.",
+    )
 
     loan = payload.get("loan", {})
     _section(pdf, S["loan"])
-    _kv(pdf, [
-        ("Total project cost", _money(loan.get("project_cost"))),
-        ("Beneficiary contribution (10%)", _money(loan.get("beneficiary_contribution"))),
-        ("Loan required", _money(loan.get("loan_required"))),
-        ("Eligible scheme", str(loan.get("scheme", "—"))),
-        ("Eligible loan (capped)", _money(loan.get("eligible_loan"))),
-        ("Additional funding required", _money(loan.get("additional_funding_required"))),
-        ("Interest rate", f"{loan.get('interest_rate', '—')}% p.a."),
-        ("Tenure / moratorium", f"{loan.get('tenure_years', '—')} years / {loan.get('moratorium_months', '—')} months"),
-    ])
+    _kv(
+        pdf,
+        [
+            ("Total project cost", _money(loan.get("project_cost"))),
+            (
+                "Beneficiary contribution (10%)",
+                _money(loan.get("beneficiary_contribution")),
+            ),
+            ("Loan required", _money(loan.get("loan_required"))),
+            ("Eligible scheme", str(loan.get("scheme", "—"))),
+            ("Eligible loan (capped)", _money(loan.get("eligible_loan"))),
+            (
+                "Additional funding required",
+                _money(loan.get("additional_funding_required")),
+            ),
+            ("Interest rate", f"{loan.get('interest_rate', '—')}% p.a."),
+            (
+                "Tenure / moratorium",
+                f"{loan.get('tenure_years', '—')} years / {loan.get('moratorium_months', '—')} months",
+            ),
+        ],
+    )
     for w in loan.get("warnings", []):
         _body(pdf, f"Warning: {w}")
 
@@ -466,34 +737,53 @@ def build_report(payload: dict, meta: dict) -> bytes:
     for item in expenses.get("items", []):
         pdf.cell(100, 5.5, f"- {item.get('label')}", new_x="LMARGIN", new_y="NEXT")
         pdf.cell(0, 5.5, _money(item.get("amount")), new_x="LMARGIN", new_y="NEXT")
-    _kv(pdf, [("Total monthly expenses", _money(expenses.get("total_monthly_expenses")))])
+    _kv(
+        pdf,
+        [("Total monthly expenses", _money(expenses.get("total_monthly_expenses")))],
+    )
 
     _section(pdf, S["revenue"])
-    _kv(pdf, [
-        ("Estimated monthly revenue", _money(rec.get("monthly_revenue"))),
-        ("Estimated monthly expenses", _money(rec.get("monthly_expenses"))),
-        ("Estimated monthly profit", _money(rec.get("monthly_profit"))),
-        ("Annual profit estimate", _money((rec.get("monthly_profit") or 0) * 12)),
-    ])
+    _kv(
+        pdf,
+        [
+            ("Estimated monthly revenue", _money(rec.get("monthly_revenue"))),
+            ("Estimated monthly expenses", _money(rec.get("monthly_expenses"))),
+            ("Estimated monthly profit", _money(rec.get("monthly_profit"))),
+            ("Annual profit estimate", _money((rec.get("monthly_profit") or 0) * 12)),
+        ],
+    )
 
     _section(pdf, S["breakeven"])
-    _body(pdf, f"Estimated break-even period: {rec.get('break_even_months', '—')} months based on "
-               "projected monthly profit against estimated investment. This is a planning estimate.")
+    _body(
+        pdf,
+        f"Estimated break-even period: {rec.get('break_even_months', '—')} months based on "
+        "projected monthly profit against estimated investment. This is a planning estimate.",
+    )
 
     _section(pdf, S["risk"])
     for r in rec.get("risks", []):
         _body(pdf, f"- {r}")
 
     _section(pdf, S["scheme"])
-    _body(pdf, f"{loan.get('scheme', '—')} — beneficiary contributes 10%, the institution finances 90% "
-               "subject to the scheme's maximum loan cap. This report does not constitute loan approval.")
+    _body(
+        pdf,
+        f"{loan.get('scheme', '—')} — beneficiary contributes 10%, the institution finances 90% "
+        "subject to the scheme's maximum loan cap. This report does not constitute loan approval.",
+    )
 
     schedule = payload.get("repayment", {})
     _section(pdf, S["repayment"])
     if schedule.get("rows"):
         pdf._font("B", 8)
         widths = [16, 30, 28, 26, 30, 30]
-        headers = ["Period", "Opening", "Principal", "Interest", "Instalment", "Closing"]
+        headers = [
+            "Period",
+            "Opening",
+            "Principal",
+            "Interest",
+            "Instalment",
+            "Closing",
+        ]
         for w, h in zip(widths, headers):
             pdf.cell(w, 6, h, border=1, align="C")
         pdf.ln()
@@ -510,11 +800,14 @@ def build_report(payload: dict, meta: dict) -> bytes:
             for w, v in zip(widths, vals):
                 pdf.cell(w, 5.5, str(v), border=1, align="C")
             pdf.ln()
-        _kv(pdf, [
-            ("Total interest", _money(schedule.get("total_interest"))),
-            ("Total repayment", _money(schedule.get("total_repayment"))),
-            ("Quarterly instalment", _money(schedule.get("quarterly_instalment"))),
-        ])
+        _kv(
+            pdf,
+            [
+                ("Total interest", _money(schedule.get("total_interest"))),
+                ("Total repayment", _money(schedule.get("total_repayment"))),
+                ("Quarterly instalment", _money(schedule.get("quarterly_instalment"))),
+            ],
+        )
     else:
         _body(pdf, "No repayment schedule generated for this report.")
 
@@ -525,8 +818,11 @@ def build_report(payload: dict, meta: dict) -> bytes:
     _section(pdf, S["disclaimer"])
     for src in payload.get("data_sources", []):
         _body(pdf, f"- {src}")
-    _body(pdf, "All AI-generated recommendations, estimates and pricing are for planning support only. "
-               "They are not official loan approvals or verified market statistics. Verify all figures "
-               "with local authorities, surveys and the relevant financial institution before investing.")
+    _body(
+        pdf,
+        "All AI-generated recommendations, estimates and pricing are for planning support only. "
+        "They are not official loan approvals or verified market statistics. Verify all figures "
+        "with local authorities, surveys and the relevant financial institution before investing.",
+    )
 
     return bytes(pdf.output())
