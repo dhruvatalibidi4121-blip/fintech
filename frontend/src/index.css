@@ -1,0 +1,166 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  /* Brand greens */
+  --color-forest-50: #e5f3ec;
+  --color-forest-100: #cde8da;
+  --color-forest-200: #a7d5c1;
+  --color-forest-300: #72b99e;
+  --color-forest-400: #3a9a78;
+  --color-forest-500: #087653;
+  --color-forest-600: #065e42;
+  --color-forest-700: #054c36;
+  --color-forest-800: #043c2a;
+  --color-forest-900: #032e20;
+
+  /* Semantic palette */
+  --color-primary: #087653;
+  --color-primary-hover: #065e42;
+  --color-primary-light: #e5f3ec;
+  --color-background: #f8faf8;
+  --color-sidebar: #f1f6f2;
+  --color-card: #ffffff;
+  --color-heading: #18352b;
+  --color-body: #34443d;
+  --color-success: #16834a;
+  --color-warning: #b7791f;
+  --color-danger: #c0392b;
+
+  /* App aliases kept for existing utility classes */
+  --color-emerald-brand: #16834a;
+  --color-gold-soft: #8a5a12;
+  --color-canvas: #f8faf8;
+  --color-ink: #18352b;
+  --color-muted: #5a6b63;
+
+  /* shadcn/ui semantic tokens */
+  --color-foreground: #34443d;
+  --color-card-foreground: #18352b;
+  --color-popover: #ffffff;
+  --color-popover-foreground: #18352b;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #e5f3ec;
+  --color-secondary-foreground: #065e42;
+  --color-muted-foreground: #5a6b63;
+  --color-accent: #e5f3ec;
+  --color-accent-foreground: #065e42;
+  --color-destructive: #c0392b;
+  --color-border: #dce6df;
+  --color-input: #dce6df;
+  --color-ring: #087653;
+
+  --font-sans: "Inter", "Noto Sans", "Noto Sans Kannada", "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-display: "Inter", "Noto Sans", "Noto Sans Kannada", "Noto Sans Devanagari", system-ui, sans-serif;
+  --shadow-card: 0 1px 2px rgba(24, 53, 43, .04), 0 10px 28px rgba(24, 53, 43, .06);
+  --shadow-float: 0 16px 44px rgba(24, 53, 43, .14);
+  --radius: 0.75rem;
+}
+
+@layer base {
+  * { border-color: var(--color-border); }
+  html { scroll-behavior: smooth; font-size: 16px; }
+  body {
+    background: var(--color-background);
+    color: var(--color-body);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    color: inherit;
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+  }
+  p { color: inherit; }
+  strong { color: inherit; }
+  ::selection { background: #b9ddcb; color: #043c2a; }
+  :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  input::placeholder, textarea::placeholder { color: #6b7c74; opacity: 1; }
+}
+
+@layer components {
+  .card-surface {
+    @apply min-w-0 rounded-2xl border border-[#dce6df] bg-white p-5 shadow-[var(--shadow-card)];
+  }
+  .section-label {
+    @apply text-xs font-bold uppercase tracking-[0.14em] text-forest-600;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-forest-500 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-forest-600 hover:shadow-md active:scale-[0.98] disabled:cursor-not-allowed;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-[#cfe0d6] bg-white px-5 py-2.5 text-sm font-semibold text-forest-600 transition-all hover:border-forest-300 hover:bg-forest-50 active:scale-[0.98] disabled:cursor-not-allowed;
+  }
+  .field-label {
+    @apply mb-1.5 block text-sm font-semibold text-ink;
+  }
+  .field-input {
+    @apply w-full rounded-xl border border-[#cfe0d6] bg-white px-3.5 py-2.5 text-sm text-body outline-none transition-all placeholder:text-[#6b7c74] focus:border-forest-500 focus:ring-2 focus:ring-forest-100;
+  }
+  .stat-tile {
+    @apply relative min-w-0 overflow-hidden rounded-2xl border border-[#dce6df] bg-white p-5 shadow-[var(--shadow-card)];
+  }
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-up { animation: fade-up .45s cubic-bezier(.16,1,.3,1) both; }
+
+@keyframes grow-bar {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.animate-grow { transform-origin: left; animation: grow-bar .8s cubic-bezier(.16,1,.3,1) both; }
+
+@layer utilities {
+  @keyframes enter { from { opacity: var(--tw-enter-opacity, 1); transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0) scale3d(var(--tw-enter-scale, 1), var(--tw-enter-scale, 1), 1) rotate(var(--tw-enter-rotate, 0)); } }
+  @keyframes exit { to { opacity: var(--tw-exit-opacity, 1); transform: translate3d(var(--tw-exit-translate-x, 0), var(--tw-exit-translate-y, 0), 0) scale3d(var(--tw-exit-scale, 1), var(--tw-exit-scale, 1), 1) rotate(var(--tw-exit-rotate, 0)); } }
+  .animate-in { animation: enter .18s ease-out both; }
+  .animate-out { animation: exit .15s ease-in both; }
+  .fade-in-0 { --tw-enter-opacity: 0; }
+  .fade-out-0 { --tw-exit-opacity: 0; }
+  .zoom-in-95 { --tw-enter-scale: .95; }
+  .zoom-out-95 { --tw-exit-scale: .95; }
+  .slide-in-from-top-2 { --tw-enter-translate-y: -0.5rem; }
+  .slide-in-from-bottom-2 { --tw-enter-translate-y: 0.5rem; }
+  .slide-in-from-left-2 { --tw-enter-translate-x: -0.5rem; }
+  .slide-in-from-right-2 { --tw-enter-translate-x: 0.5rem; }
+  .slide-out-to-top-2 { --tw-exit-translate-y: -0.5rem; }
+  .slide-out-to-bottom-2 { --tw-exit-translate-y: 0.5rem; }
+  .slide-out-to-left-2 { --tw-exit-translate-x: -0.5rem; }
+  .slide-out-to-right-2 { --tw-exit-translate-x: 0.5rem; }
+}
+
+/* Readable disabled states (never pale-on-pale) */
+.btn-primary:disabled {
+  opacity: 1;
+  background-color: #e5f3ec;
+  color: #4f645b;
+  box-shadow: none;
+}
+.btn-secondary:disabled {
+  opacity: 1;
+  color: #5a6b63;
+  background-color: #f1f6f2;
+  border-color: #dce6df;
+}
+
+.leaflet-container { font-family: var(--font-sans); z-index: 0; }
+.leaflet-popup-content-wrapper { border-radius: 12px; box-shadow: var(--shadow-float); color: var(--color-body); }
+.leaflet-popup-content { color: var(--color-body); }
+.recharts-text { fill: #5a6b63; }
+.recharts-default-tooltip {
+  border-radius: 12px !important;
+  border: 1px solid #dce6df !important;
+  background: #ffffff !important;
+  color: #18352b !important;
+  box-shadow: var(--shadow-card) !important;
+}
+.recharts-tooltip-label, .recharts-default-tooltip .recharts-tooltip-item { color: #18352b !important; }
