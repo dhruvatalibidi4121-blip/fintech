@@ -14,6 +14,37 @@ import httpx
 
 from app.core.config import settings
 
+_OVERPASS_MIRRORS = [
+    settings.OSM_OVERPASS_URL,
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+]
+
+
+def overpass_post(query: str, timeout: float = 12.0) -> dict | None:
+    """POST a query, retrying across public Overpass mirrors. None on failure."""
+    seen: set[str] = set()
+    for url in _OVERPASS_MIRRORS:
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        try:
+            resp = httpx.post(
+                url,
+                data={"data": query},
+                headers={
+                    "User-Agent": "GramSetuAI/1.0 (rural-entrepreneurship-platform)",
+                    "Accept": "application/json",
+                },
+                timeout=timeout,
+            )
+            if resp.status_code == 200:
+                return resp.json()
+        except Exception:  # noqa: BLE001 - try next mirror
+            continue
+    return None
+
+
 OSM_TAG_MAP: dict[str, tuple[str, ...]] = {
     "grocery": ("shop=convenience", "shop=supermarket", "shop=greengrocer", "shop=general"),
     "dairy": ("shop=dairy", "amenity=dairy", "shop=milk"),
@@ -71,6 +102,50 @@ def geocode(query: str) -> tuple[float, float] | None:
     return None
 
 
+def search_places(query: str, limit: int = 6) -> list[dict]:
+    """Search place names via OpenStreetMap Nominatim (live when available)."""
+    query = (query or "").strip()
+    if len(query) < 2:
+        return []
+    try:
+        resp = httpx.get(
+            f"{settings.OSM_NOMINATIM_URL}/search",
+            params={
+                "q": query,
+                "format": "jsonv2",
+                "addressdetails": 1,
+                "limit": max(1, min(limit, 10)),
+                "countrycodes": "in",
+            },
+            headers={"User-Agent": "GramSetuAI/1.0 (rural-entrepreneurship-platform)"},
+            timeout=8.0,
+        )
+        resp.raise_for_status()
+        out: list[dict] = []
+        for row in resp.json():
+            try:
+                lat = float(row["lat"])
+                lon = float(row["lon"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            address = row.get("address", {}) or {}
+            out.append(
+                {
+                    "name": row.get("name") or row.get("display_name", "").split(",")[0],
+                    "display_name": row.get("display_name", ""),
+                    "latitude": lat,
+                    "longitude": lon,
+                    "type": row.get("type", ""),
+                    "state": address.get("state", ""),
+                    "district": address.get("county") or address.get("state_district", ""),
+                    "village": address.get("village") or address.get("town") or address.get("city", ""),
+                }
+            )
+        return out
+    except Exception:  # noqa: BLE001 - network optional
+        return []
+
+
 def _overpass_query(lat: float, lon: float, radius_km: float, category: str | None) -> str:
     radius_m = int(radius_km * 1000)
     tags = OSM_TAG_MAP.get(category or "other", OSM_TAG_MAP["other"])
@@ -108,15 +183,9 @@ def fetch_nearby_businesses(
 ) -> tuple[list[Competitor], str, bool]:
     """Return (competitors, source_label, is_live)."""
     query = _overpass_query(lat, lon, radius_km, category)
-    try:
-        resp = httpx.post(
-            settings.OSM_OVERPASS_URL,
-            data={"data": query},
-            headers={"User-Agent": "GramSetuAI/1.0 (rural-entrepreneurship-platform)"},
-            timeout=25.0,
-        )
-        resp.raise_for_status()
-        elements = resp.json().get("elements", [])
+    data = overpass_post(query)
+    if data is not None:
+        elements = data.get("elements", [])
         out: list[Competitor] = []
         for el in elements:
             center = el.get("center") or {"lat": el.get("lat"), "lon": el.get("lon")}
@@ -139,8 +208,7 @@ def fetch_nearby_businesses(
         out.sort(key=lambda c: c.distance_km)
         out = [c for c in out if c.distance_km <= radius_km]
         return out, "OpenStreetMap (live query)", True
-    except Exception:  # noqa: BLE001
-        return [], "OpenStreetMap unavailable — demonstration mode", False
+    return [], "OpenStreetMap unavailable — demonstration mode", False
 
 
 def demo_competitors(

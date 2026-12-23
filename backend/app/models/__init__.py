@@ -176,6 +176,92 @@ class CompetitorLocation(Base, TimestampMixin):
     is_demo: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class GeospatialAnalysis(Base, TimestampMixin):
+    __tablename__ = "geospatial_analysis"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    latitude: Mapped[float] = mapped_column(Float)
+    longitude: Mapped[float] = mapped_column(Float)
+    radius_km: Mapped[float] = mapped_column(Float, default=5.0)
+    category: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    population: Mapped[int] = mapped_column(Integer, default=0)
+    competitor_count: Mapped[int] = mapped_column(Integer, default=0)
+    opportunity_score: Mapped[float] = mapped_column(Float, default=0.0)
+    accessibility_score: Mapped[float] = mapped_column(Float, default=0.0)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    data_source: Mapped[str] = mapped_column(String(240), default="demonstration")
+    confidence: Mapped[str] = mapped_column(String(20), default="low")
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class LocalSearchEvent(Base, TimestampMixin):
+    """De-identified platform search event used only for aggregate analytics.
+
+    Deliberately has no user_id, IP address or free-text query, so individual
+    search histories cannot be reconstructed or exposed.
+    """
+
+    __tablename__ = "local_search_events"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
+    category: Mapped[str] = mapped_column(String(80), index=True)
+    state: Mapped[str] = mapped_column(String(80), default="", index=True)
+    district: Mapped[str] = mapped_column(String(80), default="", index=True)
+    taluk: Mapped[str] = mapped_column(String(80), default="")
+    village: Mapped[str] = mapped_column(String(120), default="")
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    radius_km: Mapped[float] = mapped_column(Float, default=5.0)
+    source: Mapped[str] = mapped_column(String(40), default="internal_search", index=True)
+
+
+class LocalCustomerSurvey(Base, TimestampMixin):
+    """Voluntary, structured local demand survey. No names/contact details."""
+
+    __tablename__ = "local_customer_surveys"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
+    category: Mapped[str] = mapped_column(String(80), index=True)
+    demand_level: Mapped[str] = mapped_column(String(20), default="medium", index=True)
+    current_source: Mapped[str] = mapped_column(String(30), default="local")
+    state: Mapped[str] = mapped_column(String(80), default="", index=True)
+    district: Mapped[str] = mapped_column(String(80), default="", index=True)
+    taluk: Mapped[str] = mapped_column(String(80), default="")
+    village: Mapped[str] = mapped_column(String(120), default="")
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    radius_km: Mapped[float] = mapped_column(Float, default=5.0)
+    consent: Mapped[bool] = mapped_column(Boolean, default=False)
+    source: Mapped[str] = mapped_column(String(40), default="voluntary_survey")
+
+
+class LocalDemandAnalysis(Base, TimestampMixin):
+    __tablename__ = "local_demand_analysis"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    state: Mapped[str] = mapped_column(String(80), default="")
+    district: Mapped[str] = mapped_column(String(80), default="")
+    taluk: Mapped[str] = mapped_column(String(80), default="")
+    village: Mapped[str] = mapped_column(String(120), default="")
+    latitude: Mapped[float] = mapped_column(Float)
+    longitude: Mapped[float] = mapped_column(Float)
+    radius_km: Mapped[float] = mapped_column(Float, default=5.0)
+    category: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    total_searches: Mapped[int] = mapped_column(Integer, default=0)
+    survey_responses: Mapped[int] = mapped_column(Integer, default=0)
+    population: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    competitor_count: Mapped[int] = mapped_column(Integer, default=0)
+    top_category: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    top_opportunity_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    confidence: Mapped[str] = mapped_column(String(20), default="low")
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    data_sources: Mapped[list] = mapped_column(JSON, default=list)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
 class BusinessRecommendation(Base, TimestampMixin):
     __tablename__ = "business_recommendations"
 
@@ -530,3 +616,8 @@ Index("ix_subscription_user_status", UserSubscription.user_id, UserSubscription.
 Index("ix_usage_user_period", SubscriptionUsage.user_id, SubscriptionUsage.period_start)
 Index("ix_payment_user_status", PaymentTransaction.user_id, PaymentTransaction.status)
 Index("ix_purchase_user_status", PremiumReportPurchase.user_id, PremiumReportPurchase.status)
+Index("ix_local_search_created", LocalSearchEvent.created_at)
+Index("ix_local_search_geo", LocalSearchEvent.state, LocalSearchEvent.district, LocalSearchEvent.created_at)
+Index("ix_local_survey_created", LocalCustomerSurvey.created_at)
+Index("ix_local_survey_geo", LocalCustomerSurvey.state, LocalCustomerSurvey.district, LocalCustomerSurvey.created_at)
+Index("ix_local_demand_user_created", LocalDemandAnalysis.user_id, LocalDemandAnalysis.created_at)

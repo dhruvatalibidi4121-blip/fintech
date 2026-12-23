@@ -11,6 +11,7 @@ import {
   Landmark,
   Loader2,
   MapPin,
+  Signal,
   Sparkles,
   Store,
   Target,
@@ -39,6 +40,7 @@ import { ConfidenceBadge, EmptyState, LevelBadge, ScoreRing, StatCard } from "@/
 
 const QUICK_ACTIONS = [
   { to: "/dashboard/market", labelKey: "dashboard.analyseVillage", label: "Analyse My Village", icon: MapPin },
+  { to: "/dashboard/demand", labelKey: "dashboard.localDemand", label: "Local Demand Intelligence", icon: Signal },
   { to: "/dashboard/opportunities", labelKey: "dashboard.findBusiness", label: "Find a Business", icon: Store },
   { to: "/dashboard/calculator", labelKey: "dashboard.calculateLoan", label: "Calculate My Loan", icon: Calculator },
   { to: "/dashboard/assistant", labelKey: "dashboard.askAdvisor", label: "Ask AI Advisor", icon: Bot },

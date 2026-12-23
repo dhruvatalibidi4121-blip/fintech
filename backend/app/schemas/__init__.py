@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 class ORMModel(BaseModel):
@@ -154,6 +155,76 @@ class MarketResponse(BaseModel):
     analysis: dict
     competitors: list[CompetitorOut]
     gaps: list[dict]
+
+
+# ---------- Geospatial Business Intelligence ----------
+class GeospatialRequest(BaseModel):
+    label: str = ""
+    state: str = ""
+    district: str = ""
+    block: str = ""
+    village: str = ""
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    radius_km: float = Field(default=5.0, ge=1, le=25)
+    category: str | None = None
+    available_capital: float = Field(default=100000, ge=0)
+    business_experience: str = "none"
+    available_resources: str = ""
+
+    @model_validator(mode="after")
+    def _require_location(self):
+        has_coords = self.latitude is not None and self.longitude is not None
+        has_name = any(
+            v.strip() for v in (self.village, self.block, self.district, self.state)
+        )
+        if not has_coords and not has_name:
+            raise ValueError(
+                "Provide a map location or at least a village, block, district or state."
+            )
+        return self
+
+
+class GeospatialReportRequest(BaseModel):
+    analysis_id: str
+    language: str = "en"
+
+
+# ---------- Mobile search & local demand intelligence ----------
+class DemandLocationRequest(BaseModel):
+    state: str = Field(default="", max_length=80)
+    district: str = Field(default="", max_length=80)
+    taluk: str = Field(default="", max_length=80)
+    village: str = Field(default="", max_length=120)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    radius_km: float = Field(default=5.0)
+    consent: bool = False
+
+    @model_validator(mode="after")
+    def _validate_location(self):
+        if not any(v.strip() for v in (self.village, self.taluk, self.district, self.state)):
+            raise ValueError("Provide a village, taluk, district or state.")
+        if not any(abs(self.radius_km - allowed) < 1e-9 for allowed in (2.0, 5.0, 10.0)):
+            raise ValueError("radius_km must be one of 2, 5 or 10")
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Provide both latitude and longitude, or neither.")
+        return self
+
+
+class DemandAnalyseRequest(DemandLocationRequest):
+    category: str | None = None
+
+
+class DemandSearchEventRequest(DemandLocationRequest):
+    category: str
+    source: str = Field(default="internal_search", max_length=40)
+
+
+class DemandSurveyRequest(DemandLocationRequest):
+    category: str
+    demand_level: Literal["low", "medium", "high"]
+    current_source: Literal["local", "nearby_town", "online", "not_applicable"] = "local"
 
 
 # ---------- Recommendations ----------

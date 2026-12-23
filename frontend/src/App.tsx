@@ -11,6 +11,8 @@ import Register from "@/pages/Register"
 import Dashboard from "@/pages/Dashboard"
 import Advisor from "@/pages/Advisor"
 import MarketIntelligence from "@/pages/MarketIntelligence"
+import GeospatialIntelligence from "@/pages/GeospatialIntelligence"
+import LocalDemandIntelligence from "@/pages/LocalDemandIntelligence"
 import CompetitorMapping from "@/pages/CompetitorMapping"
 import Opportunities from "@/pages/Opportunities"
 import Feasibility from "@/pages/Feasibility"
@@ -91,6 +93,8 @@ function App() {
           <Route index element={<Dashboard />} />
           <Route path="advisor" element={<Advisor />} />
           <Route path="market" element={<MarketIntelligence />} />
+          <Route path="geospatial" element={<GeospatialIntelligence />} />
+          <Route path="demand" element={<LocalDemandIntelligence />} />
           <Route path="competitors" element={<CompetitorMapping />} />
           <Route path="opportunities" element={<Opportunities />} />
           <Route path="feasibility" element={<Feasibility />} />

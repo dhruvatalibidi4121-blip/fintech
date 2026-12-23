@@ -69,6 +69,31 @@ class Settings(BaseSettings):
     BANK_API_MAX_RETRIES: int = 2
     BANK_VERIFY_TTL_SECONDS: int = 300
 
+    # Google Earth Engine (server-side only). Authenticate with a service
+    # account key file/JSON, Application Default Credentials, or the stored
+    # credentials created by `earthengine authenticate`. Never expose these
+    # values to the frontend. See backend/.env.example.
+    GEE_ENABLED: bool = False
+    GEE_PROJECT: str = ""
+    GEE_SERVICE_ACCOUNT_EMAIL: str = ""
+    GEE_SERVICE_ACCOUNT_KEY_FILE: str = ""
+    GEE_SERVICE_ACCOUNT_KEY_JSON: str = ""
+    GEE_POPULATION_CACHE_SECONDS: int = 6 * 60 * 60
+    GEE_MAX_PIXELS: int = 1_000_000_000
+
+    # Mobile search & local demand intelligence. Google Trends is an
+    # unofficial, rate-limited source of *relative* interest (0-100), never
+    # absolute search volume. Google Places is optional and billing applies.
+    GOOGLE_TRENDS_ENABLED: bool = True
+    GOOGLE_TRENDS_TIMEOUT_SECONDS: float = 20.0
+    GOOGLE_TRENDS_CACHE_SECONDS: int = 6 * 60 * 60
+    GOOGLE_PLACES_ENABLED: bool = True
+    GOOGLE_PLACES_API_KEY: str = ""
+    GOOGLE_PLACES_TIMEOUT_SECONDS: float = 15.0
+    DEMAND_MIN_GROUP_SIZE: int = 5
+    DEMAND_TREND_MONTHS: int = 12
+    DEMAND_MAX_COMPETITORS: int = 300
+
     # Razorpay payments (server-side only). Real checkout is disabled until a
     # test/live key pair and webhook secret are configured. Never simulate a
     # successful payment when credentials are missing.
@@ -132,6 +157,10 @@ class Settings(BaseSettings):
     @property
     def mospi_census_enabled(self) -> bool:
         return bool(self.MOSPI_CENSUS_ENABLED and self.MOSPI_CENSUS_API_URL)
+
+    @property
+    def google_places_configured(self) -> bool:
+        return bool(self.GOOGLE_PLACES_ENABLED and self.GOOGLE_PLACES_API_KEY)
 
     @property
     def razorpay_configured(self) -> bool:

@@ -254,21 +254,38 @@ def _section(pdf: ReportPDF, title: str) -> None:
 def _safe_multi_cell(pdf: ReportPDF, w: float, h: float, text: str) -> None:
     text = str(text or "")
     text = text.replace("\t", " ")
+    text = _sanitize(text, pdf.unicode_mode)
     def _soften(token: str, limit: int = 40) -> str:
         if len(token) <= limit:
             return token
         return " ".join(token[i:i+limit] for i in range(0, len(token), limit))
-    text = " ".join(_soften(t) for t in text.split(" "))
+
+    def _width(s: str) -> float:
+        try:
+            return pdf.get_string_width(s)
+        except Exception:
+            return len(s) * 2
+
+    parts = []
+    for raw in text.split(" "):
+        token = _soften(raw)
+        # hard-break pathological tokens with no spaces
+        while _width(token) > max(10, w - 2) and len(token) > 10:
+            cut = max(10, int(len(token) * (max(10, w - 2) / max(1, _width(token)))))
+            parts.append(token[:cut])
+            token = token[cut:]
+        parts.append(token)
+    safe = " ".join(parts).strip()
     try:
-        pdf.multi_cell(w, h, text, new_x="LMARGIN", new_y="NEXT")
+        pdf.multi_cell(w, h, safe)
     except Exception:
-        pdf.set_x(pdf.l_margin)
-        for chunk in [text[i:i+120] for i in range(0, max(len(text), 1), 120)]:
+        # absolute fallback: render in chunks
+        chunk = max(20, int(w / 2))
+        for i in range(0, max(1, len(safe)), chunk):
             try:
-                pdf.multi_cell(w, h, chunk, new_x="LMARGIN", new_y="NEXT")
+                pdf.multi_cell(w, h, safe[i:i+chunk])
             except Exception:
-                pdf.set_x(pdf.l_margin)
-                pdf.ln(h)
+                pdf.cell(w, h, safe[i:i+chunk], new_x="LMARGIN", new_y="NEXT")
 
 
 def _body(pdf: ReportPDF, text: str) -> None:

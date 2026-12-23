@@ -123,6 +123,150 @@ export interface MarketResponse {
   gaps: Gap[]
 }
 
+export interface GeoPlace {
+  name: string
+  display_name: string
+  latitude: number
+  longitude: number
+  type: string
+  state: string
+  district: string
+  village: string
+}
+
+export interface GeoFacility {
+  name: string
+  kind: string
+  latitude: number
+  longitude: number
+  distance_km: number
+}
+
+export interface GeoAnalysis {
+  id: string
+  title: string
+  created_at: string
+  location: {
+    label: string
+    state: string
+    district: string
+    block: string
+    village: string
+    coordinate_source: string
+  }
+  center: [number, number]
+  radius_km: number
+  category: string | null
+  population: {
+    population: number
+    households: number
+    density_per_sqkm: number
+    source: string
+    assumptions: string
+    confidence: string
+    is_demo: boolean
+    live: boolean
+    area_name: string
+  }
+  accessibility: {
+    live: boolean
+    source: string
+    counts: Record<string, number>
+    score: number
+    assumptions: string
+  }
+  facilities: GeoFacility[]
+  competitors: GeoFeatureCollection
+  competitor_list: Competitor[]
+  heatmap: GeoFeatureCollection
+  gaps: Gap[]
+  opportunity_score: number
+  ai: {
+    engine: string
+    verdict: string
+    summary: string
+    strengths: string[]
+    risks: string[]
+    next_steps: string[]
+    confidence: string
+  }
+  data_sources: { name: string; freshness: string; live: boolean; used_for: string }[]
+  is_demo: boolean
+  confidence: string
+}
+
+export interface GeoFeatureCollection {
+  type: "FeatureCollection"
+  features: {
+    type: "Feature"
+    geometry: { type: "Point"; coordinates: [number, number] }
+    properties: {
+      name?: string
+      category?: string
+      distance_km?: number
+      source?: string
+      is_demo?: boolean
+      score?: number
+      nearby_competitors?: number
+    }
+  }[]
+}
+
+export interface GeePopulation {
+  status: "ok" | "not_configured" | "authentication_failed" | "no_data" | "error" | string
+  message: string
+  coordinates: { latitude: number; longitude: number }
+  radius_km: number
+  area_sq_km: number
+  population: number | null
+  population_density_per_sq_km: number | null
+  statistics: {
+    total_population: number
+    area_sq_km: number
+    density_per_sq_km: number | null
+    aggregation: string
+    native_resolution_m: number
+    cell_count_approx: number | null
+  } | null
+  dataset: {
+    id: string
+    band: string | null
+    name?: string
+    producer?: string
+    epoch?: number
+    native_resolution_m?: number
+    units?: string
+    aggregation?: string
+    license?: string
+    citation?: string
+    validated_at_runtime?: boolean
+    available_bands?: string[]
+  }
+  analysis: {
+    engine: string
+    project: string | null
+    computed_at: string | null
+    cached: boolean
+    method: string | null
+  }
+}
+
+export interface GeoSummary {
+  id: string
+  title: string
+  latitude: number
+  longitude: number
+  radius_km: number
+  category: string | null
+  population: number
+  competitor_count: number
+  opportunity_score: number
+  accessibility_score: number
+  confidence: string
+  is_demo: boolean
+  created_at: string
+}
+
 export interface Recommendation {
   id: string
   business_name: string
@@ -520,4 +664,234 @@ export interface AdminMonetization {
     status: string
     created_at: string
   }[]
+}
+
+export interface DemandIntegration {
+  name: string
+  status: string
+  detail?: string
+  message?: string
+  enabled?: boolean
+  configured?: boolean
+  available?: boolean
+  note?: string
+  cache_seconds?: number
+}
+
+export interface DemandCategorySignal {
+  slug: string
+  label: string
+  local_search_count: number | null
+  local_search_share_pct: number | null
+  global_search_count: number
+  survey_count: number | null
+  survey_share_pct: number | null
+  trend_relative_interest: number | null
+  trend_direction: string | null
+  competitor_count: number | null
+  total_competitors_fetched: number | null
+  competitor_pressure: number | null
+  demand_score: number | null
+  opportunity_score: number | null
+  opportunity_level: "high" | "medium" | "low" | null
+  confidence: string
+  data_status: string
+  reasons: string[]
+  recommended_action: string
+}
+
+export interface DemandTrendPoint {
+  date?: string
+  month?: string
+  interest: number
+}
+
+export interface DemandTrends {
+  status: string
+  message?: string
+  source?: string
+  keyword?: string | null
+  geo?: string | null
+  geo_label?: string | null
+  timeframe?: string | null
+  cached?: boolean
+  relative_interest: DemandTrendPoint[]
+  monthly_relative_interest: DemandTrendPoint[]
+  direction: string | null
+  change_pct: number | null
+  state_relative_interest?: number | null
+  state_rank?: number | null
+  related_queries?: {
+    top: { query: string; value: number }[]
+    rising: { query: string; value: number }[]
+  }
+  note?: string
+}
+
+export interface DemandAnalysis {
+  id: string
+  created_at: string
+  updated_at?: string
+  is_demo: boolean
+  source: string
+  location: {
+    label: string
+    state: string
+    district: string
+    taluk: string
+    village: string
+    latitude: number
+    longitude: number
+    radius_km: number
+    coordinate_source: string
+  }
+  category: { slug: string; label: string } | null
+  searches: {
+    global_total: number
+    local_total: number | null
+    local_available: boolean
+    local_suppressed: boolean
+    min_group_size: number
+    window_days: number
+    categories: {
+      slug: string
+      label: string
+      global_count: number
+      local_count: number | null
+      local_share_pct: number | null
+    }[]
+  }
+  surveys: {
+    local_total: number | null
+    local_available: boolean
+    local_suppressed: boolean
+    min_group_size: number
+    demand_distribution: Record<string, number>
+    average_demand_index: number | null
+    categories: { slug: string; label: string; count: number | null; share_pct: number | null }[]
+  }
+  trends: DemandTrends
+  competitors: {
+    status: string
+    source?: string
+    live?: boolean
+    message?: string
+    total: number | null
+    counts_by_category: Record<string, number>
+    businesses: {
+      name: string
+      category: string | null
+      latitude: number
+      longitude: number
+      distance_km: number | null
+      source: string
+      is_demo: boolean
+    }[]
+    fresh_fetched_at: string
+  }
+  population: {
+    status: string
+    message?: string
+    population: number | null
+    population_density_per_sq_km: number | null
+    area_sq_km: number | null
+    dataset?: { id?: string; name?: string; band?: string; native_resolution_m?: number } | null
+    analysis?: { engine?: string; project?: string | null; cached?: boolean } | null
+  }
+  categories: DemandCategorySignal[]
+  top_category: DemandCategorySignal | null
+  selected_category: DemandCategorySignal | null
+  map: {
+    center: { latitude: number; longitude: number }
+    radius_km: number
+    competitors: {
+      type: "FeatureCollection"
+      features: {
+        type: "Feature"
+        geometry: { type: "Point"; coordinates: [number, number] }
+        properties: {
+          name?: string
+          category?: string | null
+          distance_km?: number | null
+          source?: string
+          is_demo?: boolean
+        }
+      }[]
+    }
+    demand_heatmap: {
+      type: "FeatureCollection"
+      features: {
+        type: "Feature"
+        geometry: { type: "Point"; coordinates: [number, number] }
+        properties: {
+          opportunity_score: number
+          nearby_competitors: number | null
+          competitor_data?: string
+          distance_km: number
+          modeled: boolean
+          basis: string
+        }
+      }[]
+      note?: string
+    }
+  }
+  alternatives: {
+    latitude: number
+    longitude: number
+    opportunity_score: number | null
+    nearby_competitors: number | null
+    competitor_data?: string
+    distance_from_center_km: number
+    label: string
+    note: string
+  }[]
+  integration_status: DemandIntegration[]
+  privacy: {
+    min_group_size: number
+    note: string
+    [key: string]: unknown
+  }
+  methodology: {
+    opportunity_formula: string
+    demand_signals: string
+    confidence: string
+    note: string
+    [key: string]: string
+  }
+  generated_at: string
+}
+
+export interface DemandSummary {
+  id: string
+  category: string | null
+  location: {
+    state: string
+    district: string
+    taluk: string
+    village: string
+    latitude: number
+    longitude: number
+    radius_km: number
+  }
+  top_category: string | null
+  top_opportunity_score: number | null
+  confidence: string
+  population: number | null
+  competitor_count: number
+  is_demo: boolean
+  created_at: string
+}
+
+export interface DemandOverview {
+  platform: {
+    window_days: number
+    total_search_events: number
+    total_survey_responses: number
+    categories: { slug: string; label: string; searches: number; share_pct: number | null }[]
+    note: string
+  }
+  latest_analysis: DemandAnalysis | null
+  integrations: DemandIntegration[]
+  categories: { slug: string; label: string }[]
+  privacy: { min_group_size: number; de_identified_search_events: boolean; note: string }
 }
