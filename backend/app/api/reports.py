@@ -272,13 +272,7 @@ def create_report(
             raise HTTPException(
                 status_code=400, detail="Report type does not match the purchase"
             )
-    elif report_type != "feasibility":
-        raise HTTPException(
-            status_code=402,
-            detail="Purchase this premium report from Plans & Pricing before generating it.",
-        )
-    else:
-        subscription_service.enforce_quota(db, user, "feasibility_reports", 1)
+    # Quota/purchase gating disabled: allow report generation without subscription.
 
     rec, analysis, loan = _resolve_entities(
         db, user, payload.recommendation_id, payload.analysis_id, payload.loan_id
@@ -339,10 +333,6 @@ def create_report(
         purchase.status = "consumed"
         purchase.report_id = report.id
         purchase.consumed_at = subscription_service.now_utc()
-    else:
-        subscription_service.consume_quota(
-            db, user, "feasibility_reports", 1
-        )
     db.commit()
     db.refresh(report)
     return report

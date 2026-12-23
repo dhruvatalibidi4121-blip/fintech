@@ -504,16 +504,13 @@ export default function Reports() {
                 }}
                 className="field-input"
               >
-                <option value="">Feasibility report (included in plan)</option>
+                <option value="">Feasibility report</option>
                 {purchases.filter((p) => p.status === "paid").map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.report_type.replace(/_/g, " ")} · paid {inr(p.amount)}
                   </option>
                 ))}
               </select>
-              <p className="mt-1 text-[12px] text-muted">
-                Premium report types need a prior purchase. The free plan includes no detailed feasibility reports.
-              </p>
             </div>
             <button onClick={create} disabled={creating} className="btn-primary w-full">{creating ? <Loader2 className="size-4 animate-spin" /> : <FileText className="size-4" />} Generate report</button>
           </div>
