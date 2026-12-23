@@ -12,3 +12,4 @@ alembic==1.20.1
 earthengine-api==1.7.55
 pytrends==4.9.2
 pandas==3.1.2
+python-multipart
