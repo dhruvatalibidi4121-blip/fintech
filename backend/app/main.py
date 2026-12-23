@@ -34,6 +34,8 @@ from app.api import (
     users,
 )
 from app.integrations import bank_service
+from app.models import User
+from app.seed_demo import seed_demo_data
 from app.services import catalog as catalog_seed
 from app.services import subscriptions as subscription_seed
 
@@ -173,6 +175,8 @@ def on_startup() -> None:
     try:
         catalog_seed.seed(db)
         subscription_seed.seed_plans(db)
+        if not db.query(User).first():
+            seed_demo_data(db)
         logger.info("Database ready and reference data seeded")
     finally:
         db.close()

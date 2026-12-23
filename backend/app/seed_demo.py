@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy.orm import Session
+
 from app.core.database import Base, SessionLocal, engine
 from app.core.security import hash_password
 from app.models import Institution, User, UserProfile
@@ -58,46 +60,51 @@ DEMO_USERS: list[dict[str, Any]] = [
 ]
 
 
+def seed_demo_data(db: Session) -> None:
+    """Seed demo institutions and users idempotently."""
+    catalog.seed(db)
+    if not db.query(Institution).first():
+        db.add_all(
+            [
+                Institution(name="Gramin Bank of Karnataka", type="bank",
+                            state="Karnataka", district="Mandya",
+                            contact_email="mandya@graminbank.example"),
+                Institution(name="District Rural Development Agency", type="government",
+                            state="Karnataka", district="Mandya",
+                            contact_email="drda@example.gov.in"),
+            ]
+        )
+        db.commit()
+
+    inst = db.query(Institution).first()
+    for spec in DEMO_USERS:
+        if db.query(User).filter(User.email == spec["email"]).first():
+            continue
+        user = User(
+            full_name=spec["full_name"],
+            email=spec["email"],
+            mobile=spec["mobile"],
+            password_hash=hash_password(spec["password"]),
+            role=spec["role"],
+            language="en",
+            is_verified=True,
+            consent_data_use=True,
+            institution_id=inst.id if (inst and spec["role"] == "institutional_officer") else None,
+        )
+        user.profile = UserProfile(
+            state=spec["state"], district=spec["district"], block=spec["block"],
+            gram_panchayat=spec["gram_panchayat"], village=spec["village"],
+            available_capital=spec["capital"], business_experience=spec["experience"],
+        )
+        db.add(user)
+    db.commit()
+
+
 def main() -> None:
     Base.metadata.create_all(engine)
     db = SessionLocal()
     try:
-        catalog.seed(db)
-        if not db.query(Institution).first():
-            db.add_all(
-                [
-                    Institution(name="Gramin Bank of Karnataka", type="bank",
-                                state="Karnataka", district="Mandya",
-                                contact_email="mandya@graminbank.example"),
-                    Institution(name="District Rural Development Agency", type="government",
-                                state="Karnataka", district="Mandya",
-                                contact_email="drda@example.gov.in"),
-                ]
-            )
-            db.commit()
-
-        inst = db.query(Institution).first()
-        for spec in DEMO_USERS:
-            if db.query(User).filter(User.email == spec["email"]).first():
-                continue
-            user = User(
-                full_name=spec["full_name"],
-                email=spec["email"],
-                mobile=spec["mobile"],
-                password_hash=hash_password(spec["password"]),
-                role=spec["role"],
-                language="en",
-                is_verified=True,
-                consent_data_use=True,
-                institution_id=inst.id if (inst and spec["role"] == "institutional_officer") else None,
-            )
-            user.profile = UserProfile(
-                state=spec["state"], district=spec["district"], block=spec["block"],
-                gram_panchayat=spec["gram_panchayat"], village=spec["village"],
-                available_capital=spec["capital"], business_experience=spec["experience"],
-            )
-            db.add(user)
-        db.commit()
+        seed_demo_data(db)
         print("Demo data ready. Accounts (password Demo@1234):")
         for spec in DEMO_USERS:
             print(f"  {spec['role']:24s} {spec['email']}")

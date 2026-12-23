@@ -1,5 +1,13 @@
+import os
 from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _default_database_url() -> str:
+    # Vercel Functions mount the deployment bundle read-only; /tmp is writable.
+    if os.environ.get("VERCEL"):
+        return "sqlite:////tmp/gramsetu.db"
+    return "sqlite:///./gramsetu.db"
 
 
 class Settings(BaseSettings):
@@ -13,7 +21,7 @@ class Settings(BaseSettings):
 
     # Default to SQLite for zero-config local runs. Set DATABASE_URL to a
     # PostgreSQL/PostGIS DSN in production.
-    DATABASE_URL: str = "sqlite:///./gramsetu.db"
+    DATABASE_URL: str = _default_database_url()
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173"
 
     # AI advisor (server-side only). Priority: Anthropic > Ollama/local
@@ -108,7 +116,14 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> list[str]:
-        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        origins = [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        for env_key in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+            host = os.environ.get(env_key, "").strip()
+            if host:
+                origin = host if host.startswith("http") else f"https://{host}"
+                if origin not in origins:
+                    origins.append(origin)
+        return origins
 
     @property
     def anthropic_enabled(self) -> bool:
