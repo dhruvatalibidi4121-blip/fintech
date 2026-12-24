@@ -14,6 +14,7 @@ import MarketIntelligence from "@/pages/MarketIntelligence"
 import GeospatialIntelligence from "@/pages/GeospatialIntelligence"
 import LocalDemandIntelligence from "@/pages/LocalDemandIntelligence"
 import CompetitorMapping from "@/pages/CompetitorMapping"
+import NetworkCoverage from "@/pages/NetworkCoverage"
 import Opportunities from "@/pages/Opportunities"
 import Feasibility from "@/pages/Feasibility"
 import Calculator from "@/pages/Calculator"
@@ -96,6 +97,7 @@ function App() {
           <Route path="geospatial" element={<GeospatialIntelligence />} />
           <Route path="demand" element={<LocalDemandIntelligence />} />
           <Route path="competitors" element={<CompetitorMapping />} />
+          <Route path="network" element={<NetworkCoverage />} />
           <Route path="opportunities" element={<Opportunities />} />
           <Route path="feasibility" element={<Feasibility />} />
           <Route path="calculator" element={<Calculator />} />

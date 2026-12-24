@@ -125,6 +125,7 @@ All routes are under `/api`.
 - `GET/PATCH /users/me`, `GET /users/me/profile`
 - `GET /catalog/categories`, `GET /catalog/schemes`
 - `POST /market/analyse`, `GET /market/analyses`, `POST/GET /market/recommendations`
+- `POST /network/coverage`, `POST /network/verify` (see `docs/network-coverage.md`)
 - `POST /loans/calculate`, `POST /loans/quick`, `GET /loans/`, `POST /loans/repayment`
 - `POST/GET /reports/`, `GET /reports/{id}`, `GET /reports/{id}/pdf`, `DELETE /reports/{id}`
 - `POST /ai/chat`, `GET /ai/conversations`, `GET /ai/conversations/{id}`
