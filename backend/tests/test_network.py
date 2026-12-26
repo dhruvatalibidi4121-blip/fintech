@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from app.core.config import settings
-from app.services.network import oskit, radio, service, sources, traffic, trai
+from app.services.network import oskit, people, places, radio, service, sources, traffic, trai
 
 CENSUS = {"population": 30000, "households": 7000, "density_per_sqkm": 380, "is_demo": False,
           "source": "Census test", "assumptions": "test"}
@@ -175,6 +175,18 @@ class SourceTests(unittest.TestCase):
         with patch.object(sources.httpx, "post", side_effect=AssertionError("must not be called")):
             self.assertEqual(sources.load_towers(12.5, 76.9, 3, 5, False)[0].tag, "demo")
 
+    def test_backup_map_server_is_used(self):
+        good = Reply({"elements": [{"lat": 1, "lon": 2}]})
+        for bad in (Reply({}, 504), Reply({"elements": [], "remark": "runtime error: Query timed out"})):
+            with patch.object(sources.httpx, "post", side_effect=[bad, good]) as post, self.assertLogs("gramsetu.network"):
+                self.assertEqual(len(sources.overpass("q")), 1)
+            self.assertEqual(post.call_args.args[0], settings.OSM_OVERPASS_BACKUP_URL)
+
+    def test_map_failure_gives_a_reason(self):
+        with patch.object(sources.httpx, "post", side_effect=[Reply({}, 429)] * 2), \
+                self.assertLogs("gramsetu.network"), self.assertRaisesRegex(sources.SourceError, "busy"):
+            sources.overpass("q")
+
     def test_openstreetmap_ways_and_nodes(self):
         body = {"elements": [{"lat": 12.5, "lon": 76.9}, {"center": {"lat": 12.51, "lon": 76.9}}, {}]}
         with patch.object(sources.httpx, "post", lambda *a, **k: Reply(body)):
@@ -257,8 +269,85 @@ class TraiTests(unittest.TestCase):
         self.assertNotIn("SECRETKEY", note)
 
 
+def place(lat, lon, kind="village", **tags):
+    return {"lat": lat, "lon": lon, "tags": {"place": kind, **tags}}
+
+
+class PeopleTests(unittest.TestCase):
+    rows = service._sample_rows(12.5, 76.9, 4)
+    per_point = 3.141592653589793 * 16 / sum(len(r) for r in rows)
+
+    def test_map_data_is_parsed(self):
+        got = people.parse([place(12.5, 76.9, population="4,200"), place(12.5, 76.9, "hamlet", population="many"),
+                            {"center": {"lat": 1, "lon": 2}, "tags": {"shop": "tailor"}},
+                            {"lat": 1, "lon": 2, "tags": {"amenity": "school"}}, {}])
+        self.assertEqual([s.size for s in got.settlements], [4200, 300])
+        self.assertEqual(got.shops, [(1.0, 2.0)])
+
+    def test_nobody_is_lost_when_people_are_placed(self):
+        spots = people.parse([place(12.5, 76.9, "town"), place(12.52, 76.9), place(12.48, 76.92)]).settlements
+        for settlements, expected in ((spots, True), (spots[:2], False), ([], False)):
+            rows, shaped = people.place_people(self.rows, 30000, settlements)
+            self.assertEqual(shaped, expected)
+            self.assertAlmostEqual(sum(p.people for r in rows for p in r), 30000, places=4)
+
+    def test_even_spread_gives_no_false_winner(self):
+        rows, _ = people.place_people(self.rows, 30000, [])
+        centre = people.people_near(rows, 12.5, 76.9, self.per_point)
+        edge = people.people_near(rows, *sources.offset(12.5, 76.9, 3.9, 0), self.per_point)
+        self.assertAlmostEqual(centre, 30000 / 16, delta=1)
+        self.assertAlmostEqual(edge, centre, delta=1)
+
+    def test_potential_levels(self):
+        self.assertEqual([people.potential(n, 100) for n in (125, 100, 74)], ["high", "medium", "low"])
+        self.assertEqual(people.potential(0, 0), "low")
+
+
+class PlaceTests(unittest.TestCase):
+    def setUp(self):
+        places.place_cache = oskit.LRUCache(8, 60)
+
+    def locate(self, answers, block="Srirangapatna"):
+        asked = []
+
+        def get(_url, params, **_):
+            asked.append(params["q"])
+            hit = answers.get(params["q"].split(", India")[0])
+            return Reply([{"lat": hit[0], "lon": hit[1]}] if hit else [])
+
+        with patch.object(places.httpx, "get", get), patch.object(places.time, "sleep"):
+            return places.locate("Karnataka", "Mandya", block, "Arakere"), asked
+
+    def test_names_used_by_the_2011_census(self):
+        for now, then in (("Bengaluru", "Bangalore"), ("Bengaluru Urban", "Bangalore"),
+                          ("bengaluru rural", "Bangalore rural"), ("Bengaluru North", "Bangalore North"),
+                          ("Mysuru", "Mysore"), ("Mandya", "Mandya"), ("", "")):
+            self.assertEqual(places.census_name(now), then)
+
+    def test_search_without_the_taluk(self):
+        place, asked = self.locate({"Arakere, Mandya, Karnataka": ("12.4", "76.8")})
+        self.assertEqual((place.lat, place.known, place.problem, len(asked)), (12.4, True, "", 2))
+
+    def test_taluk_is_used_and_said_so(self):
+        place, _ = self.locate({"Srirangapatna, Mandya, Karnataka": ("12.4", "76.7")})
+        self.assertTrue(place.known)
+        self.assertIn("shows Srirangapatna instead", place.problem)
+
+    def test_not_found_gives_the_same_labelled_spot(self):
+        first, asked = self.locate({}, block="")
+        second, _ = self.locate({}, block="")
+        self.assertEqual((first, len(asked)), (second, 1))
+        self.assertFalse(first.known)
+        self.assertIn("made-up", first.problem)
+
+    def test_search_failure_is_reported(self):
+        with patch.object(places.httpx, "get", side_effect=RuntimeError), self.assertLogs("gramsetu.network"):
+            self.assertIn("did not respond", places.locate("Karnataka", "Mandya", "", "Arakere").problem)
+
+
 class ServiceTests(unittest.TestCase):
     def setUp(self):
+        people.surroundings_cache = oskit.LRUCache(8, 60)
         sources.tower_cache = oskit.LRUCache(8, 60)
 
     def run_page(self, body=None, **kw):
@@ -277,6 +366,11 @@ class ServiceTests(unittest.TestCase):
         covered = CENSUS["population"] * (100 - result["coverage"]["none"]) / 100
         self.assertAlmostEqual(sum(t["people"] for t in result["towers"]), covered, delta=60)
 
+    def test_made_up_population_is_flagged(self):
+        self.assertTrue(self.run_page()["people"]["population_known"])
+        with patch.dict(CENSUS, is_demo=True):
+            self.assertFalse(self.run_page()["people"]["population_known"])
+
     def test_state_figures_drive_the_load(self):
         result = self.run_page()
         calls = sum(h["calls"] for h in result["hourly"])
@@ -284,6 +378,25 @@ class ServiceTests(unittest.TestCase):
         expected = served * 0.7523 * 832 / traffic.DAYS_PER_MONTH / traffic.CALL_LENGTH_MIN
         self.assertAlmostEqual(calls / expected, 1, delta=0.02)
         self.assertEqual(result["trai"]["operators"][0]["operator"], "Airtel")
+
+    def test_tower_beside_a_town_beats_one_in_fields(self):
+        town, field = sources.offset(12.5, 76.9, 2, 0), sources.offset(12.5, 76.9, -3, 0)
+        body = {"elements": [
+            place(*town, "town"), place(*sources.offset(12.5, 76.9, 1, 2)), place(*sources.offset(12.5, 76.9, 1, -2)),
+            {"lat": town[0], "lon": town[1], "tags": {"shop": "grocery"}}]}
+        towers = {"elements": [{"lat": town[0], "lon": town[1]}, {"lat": field[0], "lon": field[1]}]}
+
+        def post(_url, data, **_):
+            return Reply(body if "place" in data["data"] else towers)
+
+        with patch.object(service.market, "estimate_population", return_value=CENSUS), \
+                patch.object(sources.httpx, "post", post), patch.object(settings, "DATA_GOV_API_KEY", ""), \
+                patch.object(settings, "OPENCELLID_API_KEY", ""), patch.object(settings, "CLOUDFLARE_API_TOKEN", ""):
+            result = service.analyse("Karnataka", "Mandya", "", "Arakere", 4, 12.5, 76.9)
+        near = {round(t["latitude"], 3): t for t in result["towers"]}
+        self.assertTrue(result["people"]["shaped"])
+        self.assertEqual((near[round(town[0], 3)]["potential"], near[round(town[0], 3)]["shops_near"]), ("high", 1))
+        self.assertEqual(near[round(field[0], 3)]["potential"], "low")
 
     def test_signature_round_trip(self):
         result = self.run_page()

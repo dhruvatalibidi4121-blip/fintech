@@ -1,9 +1,12 @@
 export type SourceTag = "live" | "real" | "estimated" | "demo"
+export type Potential = "high" | "medium" | "low"
 export type TowerStatus = "normal" | "busy" | "overloaded"
 
 export interface TowerHour {
   calls_per_hour: number
   erlangs: number
+  on_calls: number
+  online: number
   data_mbps: number
   load_pct: number
   blocking_pct: number
@@ -22,6 +25,9 @@ export interface NetworkTower {
   people: number
   capacity_mbps: number
   channels: number
+  people_near: number
+  shops_near: number
+  potential: Potential
   hours: TowerHour[]
 }
 
@@ -56,7 +62,7 @@ interface QualityValues {
 }
 
 export interface CoverageResult {
-  place: { village: string; district: string; state: string; latitude: number; longitude: number; radius_km: number; area_type: string }
+  place: { village: string; district: string; state: string; latitude: number; longitude: number; radius_km: number; area_type: string; problem: string }
   is_demo: boolean
   population: number
   map_share_pct: number
@@ -64,6 +70,7 @@ export interface CoverageResult {
   coverage: { strong: number; weak: number; none: number }
   weak_spots: WeakSpot[]
   towers: NetworkTower[]
+  people: { near_km: number; average_near: number; shaped: boolean; shops_known: boolean; problem: string; population_known: boolean }
   hourly: { hour: number; calls: number; data_mbps: number }[]
   busy_hour: number
   current_hour: number
@@ -103,6 +110,15 @@ export const STATUS_COLORS: Record<TowerStatus, string> = {
   normal: "#087653",
   busy: "#B7791F",
   overloaded: "#C0392B",
+}
+
+/** Reads "12.41, 76.82" as copied from a map. Returns null if it is not a place in India. */
+export function parseCoordinates(text: string): { latitude: number; longitude: number } | null {
+  const match = text.trim().match(/^\(?\s*(\d{1,2}(?:\.\d+)?)\s*,\s*(\d{1,3}(?:\.\d+)?)\s*\)?$/)
+  if (!match) return null
+  const latitude = Number(match[1])
+  const longitude = Number(match[2])
+  return latitude >= 6 && latitude <= 38 && longitude >= 67 && longitude <= 98 ? { latitude, longitude } : null
 }
 
 export function hourLabel(hour: number): string {

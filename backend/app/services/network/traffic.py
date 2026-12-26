@@ -13,6 +13,7 @@ INTERNET_PER_100 = 49.52  # rural internet subscribers
 
 DAYS_PER_MONTH = 30.4
 CALL_LENGTH_MIN = 2.0  # assumption
+ACTIVE_USER_MBPS = 1.0  # assumption: average use while someone is online
 
 # Assumed capacity of one cell (one antenna sector on one band).
 VOICE_CHANNELS = {"GSM": 22, "UMTS": 60, "LTE": 100, "NR": 100}
@@ -46,6 +47,11 @@ def data_load_mbps(internet_users: float, hour_share: float) -> float:
     """Average megabits per second needed during the hour."""
     megabits = internet_users * DATA_GB_PER_MONTH / DAYS_PER_MONTH * hour_share * 8000
     return megabits / 3600
+
+
+def people_online(demand_mbps: float, internet_users: float) -> float:
+    """Average number of people using the internet at the same moment."""
+    return min(internet_users, demand_mbps / ACTIVE_USER_MBPS)
 
 
 def user_speed_mbps(cell_mbps: float, load: float) -> float:

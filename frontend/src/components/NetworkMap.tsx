@@ -75,6 +75,8 @@ export function NetworkMap({
                 <br />
                 {hourLabel(hour)}: {now.status}, {now.load_pct}% loaded
                 <br />
+                Serves about {num(t.people)} people, {num(now.on_calls + now.online)} using it at once
+                <br />
                 {num(now.calls_per_hour)} calls/hour, {now.data_mbps} Mbps used
                 <br />
                 Range about {t.range_km} km

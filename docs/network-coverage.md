@@ -17,7 +17,8 @@ Open it from **Network Coverage** in the side menu.
 | Operator shares | TRAI subscription data, end of Oct 2026 | Real, not live |
 | Service quality | TRAI report, Sep 2026, Karnataka only | Real, not live |
 | Measured speeds | TRAI MySpeed on data.gov.in, needs a free key | Real, up to Mar 2025 |
-| Calls, load and range per tower | Calculated | Estimated |
+| Villages, towns and shops | OpenStreetMap | Real, but incomplete |
+| People, calls, load and range per tower | Calculated | Estimated |
 
 If a source is unavailable, the page uses demo data and labels it "Demo".
 
@@ -33,7 +34,6 @@ DATA_GOV_API_KEY=your_key
 
 - **OpenCelliD:** free account at opencellid.org. The limit is 1,000 credits a day, and each cell returned uses one.
 - **Cloudflare:** free account, then create an API token with read access to Radar. Radar data is licensed for non-commercial use only.
-
 - **data.gov.in:** free account, then copy the API key from My Account. It unlocks the TRAI MySpeed results.
 
 ## TRAI data
@@ -47,11 +47,22 @@ The code is in `backend/app/services/network/trai.py`.
 - Where TRAI gives no clear rural figure for a state, the page uses the all-India average and says so.
 - TRAI's live map, Network Anubhav (anubhav.trai.gov.in), has no public API that we found, so the page links to it.
 
+## People and business potential
+
+The code is in `backend/app/services/network/people.py`.
+
+- **People served:** people whose strongest signal comes from that tower.
+- **Using it at once:** people on calls (the Erlang value) plus people online. It assumes that someone online uses 1 Mbps on average.
+- **Living within 1 km:** the figure used to compare tower areas. "People served" is not used for this, because a tower with no neighbours covers more land and would look popular even in empty fields.
+- **Potential:** High is at least 25% above the average tower in the search, Low is at least 25% below, and Medium is in between.
+
+The Census gives one total for the area. The page places 70% of those people around the villages and towns on OpenStreetMap, with larger places getting more, and spreads the rest evenly. The 70% is an assumption. If the main OpenStreetMap server is busy, the page tries a backup server. If fewer than 3 places are mapped, everyone is spread evenly and the page does not rank the towers.
+
 ## How a result is calculated
 
-1. Find the village on the map and its population from the Census.
+1. Find the village on the map (`places.py`) and its population from the Census. The search tries the name with the taluk, then without it, then the taluk itself. The user can also paste coordinates.
 2. Load towers from the cache, OpenCelliD, OpenStreetMap or demo data, in that order.
-3. Place about 1,000 points over the area. Each point stands for an equal share of the people.
+3. Place about 1,000 points over the area. Points near mapped villages and towns get more people.
 4. Connect each point to the tower with the strongest signal.
 5. Work out calls and internet use for each tower in all 24 hours.
 6. Mark each tower normal, busy (70% load, or 1% of calls blocked) or overloaded (95% load, or over 2% blocked).
@@ -86,6 +97,12 @@ In three ways: its state averages set the load on each tower, its signal limits 
 **Is the TRAI data live?**
 No. TRAI publishes it monthly or quarterly. The page shows the date of each report.
 
+**Does a larger population always mean a better place for a business?**
+No. It means more possible customers. Spending power, rent and competing shops also matter, so the page shows mapped shops next to the people count.
+
+**How do you know how many people use a tower?**
+It is an estimate. Operators keep the real count private. The page combines Census population, mapped villages, signal strength and TRAI usage figures.
+
 **What is an Erlang?**
 One channel busy for one hour. If 30 people each talk for 2 minutes in an hour, that is 60 minutes, or 1 Erlang.
 
@@ -118,7 +135,8 @@ Anyone can recalculate a plain hash after changing the data. HMAC needs the serv
 
 ## Limits
 
-- Population is from 2011 and is spread evenly over the area.
+- The Census uses 2011 names, so the page converts renamed places (Bengaluru to Bangalore, Mysuru to Mysore). The list is in `places.py`. If no match is found, the page warns that the population is a demo number.
+- Population is from 2011, and where people live is estimated from mapped villages.
 - Tower height (40 m), power, wall and tree loss (20 dB), cell capacity and call length (2 minutes) are assumptions. They are constants at the top of `radio.py` and `traffic.py`.
 - Hills and buildings are not modelled individually.
 - OpenStreetMap gives only a tower's position, so its equipment is assumed.

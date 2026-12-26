@@ -3,11 +3,12 @@ import { AlertTriangle, Gauge, Loader2, LocateFixed, PhoneCall, RadioTower, Sign
 import toast from "react-hot-toast"
 import { api, apiError } from "@/lib/api"
 import { useAuth } from "@/contexts/AuthContext"
-import { hourLabel, runSpeedTest, STATUS_COLORS, type CoverageResult, type SourceTag, type TowerStatus } from "@/lib/network"
+import { hourLabel, parseCoordinates, runSpeedTest, STATUS_COLORS, type CoverageResult, type SourceTag, type TowerStatus } from "@/lib/network"
 import { cn, num } from "@/lib/utils"
 import { EmptyState, PageHeader, StatCard } from "@/components/shared"
 import { NetworkMap } from "@/components/NetworkMap"
 import { NetworkHow } from "@/components/NetworkHow"
+import { PeoplePanel } from "@/components/PeoplePanel"
 import { TraiPanel } from "@/components/TraiPanel"
 
 const RADII = [2, 3, 4, 5]
@@ -121,6 +122,7 @@ export default function NetworkCoverage() {
   })
   const [radius, setRadius] = useState(4)
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null)
+  const [coordText, setCoordText] = useState("")
   const [locating, setLocating] = useState(false)
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<CoverageResult | null>(null)
@@ -131,6 +133,12 @@ export default function NetworkCoverage() {
   function edit(key: keyof typeof form, value: string) {
     setForm((f) => ({ ...f, [key]: value }))
     setCoords(null) // the old position no longer belongs to this place
+    setCoordText("")
+  }
+
+  function editCoordinates(text: string) {
+    setCoordText(text)
+    setCoords(parseCoordinates(text))
   }
 
   function locate() {
@@ -141,7 +149,7 @@ export default function NetworkCoverage() {
     setLocating(true)
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setCoords({ latitude: Number(pos.coords.latitude.toFixed(5)), longitude: Number(pos.coords.longitude.toFixed(5)) })
+        editCoordinates(`${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`)
         setLocating(false)
       },
       () => {
@@ -154,6 +162,10 @@ export default function NetworkCoverage() {
 
   async function run(e: React.FormEvent) {
     e.preventDefault()
+    if (coordText.trim() && !coords) {
+      toast.error("Coordinates should look like 12.41, 76.82 and be in India")
+      return
+    }
     setLoading(true)
     try {
       const { data } = await api.post<CoverageResult>("/network/coverage", { ...form, ...coords, radius_km: radius })
@@ -205,7 +217,9 @@ export default function NetworkCoverage() {
               <button type="button" onClick={locate} disabled={locating} className="flex items-center gap-1.5 font-bold text-forest-600 hover:underline">
                 {locating ? <Loader2 className="size-3.5 animate-spin" /> : <LocateFixed className="size-3.5" />} Use my location
               </button>
-              <p className="mt-1">{coords ? `Using ${coords.latitude}, ${coords.longitude}` : "Optional. The village name is used otherwise."}</p>
+              <label htmlFor="net-coords" className="mt-3 block font-semibold text-ink">Or paste map coordinates</label>
+              <input id="net-coords" value={coordText} onChange={(e) => editCoordinates(e.target.value)} placeholder="12.41, 76.82" className="field-input mt-1" />
+              <p className="mt-1">Optional. The village name is used otherwise.</p>
             </div>
             <button type="submit" disabled={loading} className="btn-primary h-11 w-full">
               {loading ? <><Loader2 className="size-4 animate-spin" /> Checking towers…</> : <><Signal className="size-4" /> Check coverage</>}
@@ -219,6 +233,13 @@ export default function NetworkCoverage() {
             <EmptyState icon={RadioTower} title="No village checked yet" description="Enter a village and choose Check coverage to see its towers, their range and how busy they get." />
           ) : (
             <>
+              {result.place.problem && (
+                <div className="flex items-start gap-2 rounded-xl border border-gold-soft/30 bg-gold-soft/10 p-3 text-sm text-[#8A5A12]">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <span><strong>{result.place.problem}.</strong> For the right place, find the village in Google Maps, right-click it, copy the two numbers and paste them in the form.</span>
+                </div>
+              )}
+
               {result.is_demo && (
                 <div className="flex items-start gap-2 rounded-xl border border-gold-soft/30 bg-gold-soft/10 p-3 text-sm text-[#8A5A12]">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" />
@@ -275,10 +296,12 @@ export default function NetworkCoverage() {
               <section className="card-surface flex items-start gap-3">
                 <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", result.insight.level === "good" ? "bg-forest-50 text-forest-600" : result.insight.level === "fair" ? "bg-[#fdf3e2] text-[#8a5a12]" : "bg-[#fdecea] text-[#c0392b]")}><Store className="size-5" /></span>
                 <div>
-                  <h2 className="font-display text-lg font-semibold text-heading">For a business here: <span className="capitalize">{result.insight.level}</span></h2>
+                  <h2 className="font-display text-lg font-semibold text-heading">Network for a business here: <span className="capitalize">{result.insight.level}</span></h2>
                   <p className="mt-1 text-sm text-body">{result.insight.text}</p>
                 </div>
               </section>
+
+              <PeoplePanel result={result} hour={hour} selected={selected} onSelect={setSelected} />
 
               <TraiPanel trai={result.trai} village={result.place.village} />
 
@@ -287,7 +310,7 @@ export default function NetworkCoverage() {
                 <div className="mt-3 max-h-96 overflow-auto">
                   <table className="w-full whitespace-nowrap text-left text-sm">
                     <thead className="sticky top-0 bg-white text-[13px] text-muted">
-                      <tr>{["Tower", "Type", "Distance", "Range", "People", "Calls/hour", "Internet load", "Speed", "Status"].map((h) => <th key={h} className="px-2 py-2 font-semibold">{h}</th>)}</tr>
+                      <tr>{["Tower", "Type", "Distance", "Range", "People served", "Using now", "Calls/hour", "Internet load", "Speed", "Status"].map((h) => <th key={h} className="px-2 py-2 font-semibold">{h}</th>)}</tr>
                     </thead>
                     <tbody>
                       {result.towers.map((t) => {
@@ -299,6 +322,7 @@ export default function NetworkCoverage() {
                             <td className="px-2">{t.distance_km} km</td>
                             <td className="px-2">{t.range_km} km</td>
                             <td className="px-2">{num(t.people)}</td>
+                            <td className="px-2">{num(now.on_calls + now.online)}</td>
                             <td className="px-2">{num(now.calls_per_hour)}</td>
                             <td className="px-2">{Math.round(now.load_pct)}%</td>
                             <td className="px-2">{now.speed_mbps} Mbps</td>

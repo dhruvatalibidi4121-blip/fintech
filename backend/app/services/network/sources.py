@@ -23,6 +23,8 @@ from app.services.network import oskit
 # httpx logs full URLs at INFO level, and the OpenCelliD key is part of the URL.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
+log = logging.getLogger("gramsetu.network")
+
 USER_AGENT = {"User-Agent": "GramSetuAI/1.0 (rural-entrepreneurship-platform)"}
 IST = timezone(timedelta(hours=5, minutes=30))
 KM_PER_DEGREE = 111.32
@@ -178,23 +180,40 @@ def _opencellid(lat: float, lon: float, radius_km: float) -> TowerData:
                      peak_requests=gate.peak, threads_used=threads)
 
 
+def overpass(query: str) -> list[dict]:
+    """Ask OpenStreetMap's query server, then the backup server if that fails."""
+    reason = "OpenStreetMap did not respond"
+    for url in filter(None, (settings.OSM_OVERPASS_URL, settings.OSM_OVERPASS_BACKUP_URL)):
+        try:
+            resp = httpx.post(url, data={"data": query}, headers=USER_AGENT, timeout=16.0)
+            if resp.status_code != 200:
+                busy = resp.status_code in (429, 502, 503, 504)
+                reason = ("OpenStreetMap is busy" if busy
+                          else f"OpenStreetMap refused the request (code {resp.status_code})")
+                log.warning("%s: HTTP %s", url, resp.status_code)
+                continue
+            body = resp.json()
+            # An overloaded server can answer 200 with an error note and no data.
+            if "error" in str(body.get("remark", "")):
+                reason = "OpenStreetMap is busy"
+                log.warning("%s: %s", url, body["remark"])
+                continue
+            return body["elements"]
+        except Exception as exc:  # noqa: BLE001 - network optional
+            log.warning("%s: %s", url, type(exc).__name__)
+    raise SourceError(reason)
+
+
 def _openstreetmap(lat: float, lon: float, radius_km: float) -> TowerData:
     around = f"(around:{int(radius_km * 1000)},{lat},{lon})"
     query = (
-        "[out:json][timeout:15];("
+        "[out:json][timeout:12];("
         f'nwr["tower:type"="communication"]{around};'
         f'nwr["communication:mobile_phone"="yes"]{around};'
         ");out center tags 200;"
     )
-    try:
-        resp = httpx.post(settings.OSM_OVERPASS_URL, data={"data": query},
-                          headers=USER_AGENT, timeout=20.0)
-        resp.raise_for_status()
-        elements = resp.json().get("elements", [])
-    except Exception as exc:  # noqa: BLE001 - network optional
-        raise SourceError("OpenStreetMap did not respond") from exc
     towers = []
-    for el in elements:
+    for el in overpass(query):
         point = el.get("center") or el
         if point.get("lat") is None or point.get("lon") is None:
             continue

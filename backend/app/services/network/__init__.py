@@ -5,5 +5,7 @@ traffic.py  CNS - Erlang B call blocking, bandwidth sharing, HMAC-SHA256
 oskit.py    OS  - LRU cache, semaphore, mutex, thread pool, CPU-style scheduling
 sources.py  Real data - OpenCelliD, OpenStreetMap, Cloudflare Radar (+ demo fallback)
 trai.py     Real data - TRAI usage, operators, service quality and MySpeed
+places.py   Real data - finds the village on the map
+people.py   Real data - settlements and shops; people near each tower
 service.py  Joins everything into one result for the API
 """
