@@ -3,13 +3,14 @@ import { AlertTriangle, Gauge, Loader2, LocateFixed, PhoneCall, RadioTower, Sign
 import toast from "react-hot-toast"
 import { api, apiError } from "@/lib/api"
 import { useAuth } from "@/contexts/AuthContext"
-import { hourLabel, parseCoordinates, runSpeedTest, STATUS_COLORS, type CoverageResult, type SourceTag, type TowerStatus } from "@/lib/network"
+import { hourLabel, parseCoordinates, runSpeedTest, STATUS_COLORS, type CoverageResult, type SourceTag, type TowerStatus, type VillageCells } from "@/lib/network"
 import { cn, num } from "@/lib/utils"
 import { EmptyState, PageHeader, StatCard } from "@/components/shared"
 import { NetworkMap } from "@/components/NetworkMap"
 import { NetworkHow } from "@/components/NetworkHow"
 import { PeoplePanel } from "@/components/PeoplePanel"
 import { TraiPanel } from "@/components/TraiPanel"
+import { VillageCellsPanel } from "@/components/VillageCellsPanel"
 
 const RADII = [2, 3, 4, 5]
 
@@ -158,6 +159,13 @@ export default function NetworkCoverage() {
       },
       { enableHighAccuracy: true, timeout: 8000 },
     )
+  }
+
+  function fillFrom(v: VillageCells, district: string, state: string) {
+    setForm({ state, district, block: v.taluk, village: v.village })
+    editCoordinates(`${v.latitude}, ${v.longitude}`)
+    window.scrollTo({ top: 0, behavior: "smooth" })
+    toast.success(`${v.village} is in the form. Choose Check coverage.`)
   }
 
   async function run(e: React.FormEvent) {
@@ -352,6 +360,8 @@ export default function NetworkCoverage() {
           )}
         </div>
       </div>
+
+      <VillageCellsPanel onUse={fillFrom} />
     </div>
   )
 }

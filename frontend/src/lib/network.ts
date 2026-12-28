@@ -106,6 +106,26 @@ export interface CoverageResult {
   }
 }
 
+export interface VillageCells {
+  id: number
+  village: string
+  taluk: string
+  latitude: number
+  longitude: number
+  people_1km: number
+  cells_1km: number
+  cells_3km: number
+  cells_5km: number
+  networks_5km: number
+}
+
+export interface VillageCellsResult {
+  district: string
+  state: string
+  villages: VillageCells[]
+  sources: { name: string; source: string; note: string }[]
+}
+
 export const STATUS_COLORS: Record<TowerStatus, string> = {
   normal: "#087653",
   busy: "#B7791F",

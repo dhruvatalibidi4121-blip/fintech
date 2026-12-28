@@ -7,5 +7,6 @@ sources.py  Real data - OpenCelliD, OpenStreetMap, Cloudflare Radar (+ demo fall
 trai.py     Real data - TRAI usage, operators, service quality and MySpeed
 places.py   Real data - finds the village on the map
 people.py   Real data - settlements and shops; people near each tower
+village_cells.py  Real data - people and recorded cells for each Mandya village
 service.py  Joins everything into one result for the API
 """

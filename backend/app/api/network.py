@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.core.security import get_current_user
 from app.models import User
-from app.services.network import service
+from app.services.network import service, village_cells
 
 router = APIRouter(prefix="/network", tags=["network"])
 
@@ -40,6 +40,11 @@ class VerifyRequest(BaseModel):
 @router.post("/coverage")
 def coverage(payload: CoverageRequest, _user: User = Depends(get_current_user)) -> dict:
     return service.analyse(**payload.model_dump())
+
+
+@router.get("/villages")
+def villages(_user: User = Depends(get_current_user)) -> dict:
+    return village_cells.load()
 
 
 @router.post("/verify")

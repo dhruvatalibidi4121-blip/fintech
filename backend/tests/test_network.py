@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from app.core.config import settings
-from app.services.network import oskit, people, places, radio, service, sources, traffic, trai
+from app.services.network import oskit, people, places, radio, service, sources, traffic, trai, village_cells
 
 CENSUS = {"population": 30000, "households": 7000, "density_per_sqkm": 380, "is_demo": False,
           "source": "Census test", "assumptions": "test"}
@@ -417,6 +417,22 @@ class ServiceTests(unittest.TestCase):
             result = self.run_page({"elements": [{"lat": far[0], "lon": far[1]}]})
         self.assertIsNone(result["centre"]["tower"])
         self.assertEqual(result["insight"]["level"], "poor")
+
+
+
+class VillageCellTests(unittest.TestCase):
+    def test_every_village_is_loaded_and_makes_sense(self):
+        rows = village_cells.load()["villages"]
+        self.assertEqual(len(rows), 1391)
+        self.assertEqual(len({r["taluk"] for r in rows}), 7)
+        for r in rows:
+            self.assertTrue(0 <= r["cells_1km"] <= r["cells_3km"] <= r["cells_5km"], r)
+            self.assertEqual(r["networks_5km"] == 0, r["cells_5km"] == 0, r)
+            self.assertTrue(12.1 < r["latitude"] < 13.1 and 76.3 < r["longitude"] < 77.4, r)
+
+    def test_known_village(self):
+        found = [r for r in village_cells.load()["villages"] if r["village"] == "Arakere" and r["taluk"] == "Shrirangapattana"]
+        self.assertEqual([(r["people_1km"], r["cells_3km"], r["cells_5km"]) for r in found], [(875, 0, 2)])
 
 
 if __name__ == "__main__":

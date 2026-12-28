@@ -8,6 +8,8 @@ Open it from **Network Coverage** in the side menu.
 
 | Data | Source | Type |
 |---|---|---|
+| People within 1 km of each Mandya village | WorldPop 2025, counted in Google Earth Engine | Estimated |
+| Recorded cells near each Mandya village | OpenCelliD, 2023 copy | Real, but old and incomplete |
 | Your speed now | Speed test from your browser to Cloudflare | Live |
 | Internet pattern through the day | Cloudflare Radar, last 7 days for the state | Live, needs a free token |
 | Tower positions | OpenCelliD (needs a free key), otherwise OpenStreetMap | Real, not live |
@@ -57,6 +59,17 @@ The code is in `backend/app/services/network/people.py`.
 - **Potential:** High is at least 25% above the average tower in the search, Low is at least 25% below, and Medium is in between.
 
 The Census gives one total for the area. The page places 70% of those people around the villages and towns on OpenStreetMap, with larger places getting more, and spreads the rest evenly. The 70% is an assumption. If the main OpenStreetMap server is busy, the page tries a backup server. If fewer than 3 places are mapped, everyone is spread evenly and the page does not rank the towers.
+
+## Mandya villages
+
+The code is in `backend/app/services/network/village_cells.py`, and the data is in `data/mandya_villages_people_cells.csv` beside it.
+
+- It covers 1,391 villages and towns. For each one, Google Earth Engine counted the estimated people within 1 km and the recorded cells within 1, 3 and 5 km.
+- The website reads the saved CSV, so it needs no API key or Earth Engine sign-in.
+- A cell is not a tower. One tower usually has many cells.
+- **No recorded cell does not mean no signal.** Phone users sent in these records up to 2023, mostly along main roads. OpenCelliD no longer includes India in its downloads.
+- Circles of nearby villages overlap, so their people must not be added together.
+- Credit: WorldPop R2025A (CC BY 4.0), OpenCelliD (CC BY-SA 4.0) and DataMeet (ODbL). The CSV includes OpenCelliD and DataMeet data, so share it with these credits and under their terms.
 
 ## How a result is calculated
 
