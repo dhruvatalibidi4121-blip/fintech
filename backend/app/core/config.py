@@ -47,7 +47,18 @@ class Settings(BaseSettings):
     # clearly-labelled demonstration mode.
     OSM_NOMINATIM_URL: str = "https://nominatim.openstreetmap.org"
     OSM_OVERPASS_URL: str = "https://overpass-api.de/api/interpreter"
+    OSM_OVERPASS_BACKUP_URL: str = "https://overpass.private.coffee/api/interpreter"
     AGMARKNET_URL: str = ""
+
+    # Network Coverage page (optional). Without them it uses OpenStreetMap or
+    # clearly-labelled demonstration data.
+    OPENCELLID_API_KEY: str = ""
+    OPENCELLID_URL: str = "https://opencellid.org"
+    CLOUDFLARE_API_TOKEN: str = ""
+    CLOUDFLARE_API_URL: str = "https://api.cloudflare.com/client/v4"
+    # TRAI MySpeed results, published on data.gov.in (free key).
+    DATA_GOV_API_KEY: str = ""
+    DATA_GOV_API_URL: str = "https://api.data.gov.in/resource"
 
     # Census of India / MoSPI population data (open access, no key). Set
     # MOSPI_CENSUS_ENABLED=false to force demonstration estimates.
